@@ -18,7 +18,7 @@ final class AdaptiveLiquidGlassCapsuleFactory: NSObject, FlutterPlatformViewFact
 private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let container: AdaptiveGlassCapsuleContainer
   private let groupEffect: UIVisualEffectView?
-  private let stack = UIStackView()
+  private let stack = AdaptiveGlassCapsuleStackView()
   private let channel: FlutterMethodChannel
   private var buttons: [AdaptiveGlassCapsuleButton] = []
   /// What each button shows apart from its colors, prepared once.
@@ -26,6 +26,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let grouped: Bool
   /// Preserve the icon-only button's glyph layout and route fade.
   private let standalone: Bool
+  /// A standalone button uses the compact 34-point capsule inside a 44-point touch box.
+  private let small: Bool
   private let customMenuTrigger: Bool
   /// Flutter's text direction, which orders the buttons and places each
   /// image beside its title, independently of the device language.
@@ -49,9 +51,12 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private var interactionEpoch = 0
   private var sequence = 0
 
+  private var minVisualSide: CGFloat { small ? 34 : 48 }
+
   init(frame: CGRect, identifier: Int64, arguments: [String: Any], messenger: FlutterBinaryMessenger, suppression: AdaptiveLiquidGlassSuppression) {
     grouped = arguments["grouped"] as? Bool ?? false
     standalone = arguments["standaloneIcon"] as? Bool ?? false
+    small = arguments["small"] as? Bool ?? false
     customMenuTrigger = arguments["customMenuTrigger"] as? Bool ?? false
     rightToLeft = arguments["rtl"] as? Bool == true
     fontSize = CGFloat((arguments["fontSize"] as? NSNumber)?.doubleValue ?? 17)
@@ -109,12 +114,25 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     stack.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(stack)
     let inset: CGFloat = grouped ? 4 : 0
-    NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: inset),
-      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -inset),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor),
-      stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-    ])
+    if small {
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: inset),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -inset),
+        stack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+        stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+        stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
+      ])
+      let fillWidth = stack.widthAnchor.constraint(equalTo: contentView.widthAnchor, constant: -inset * 2)
+      fillWidth.priority = standalone ? .defaultLow : .defaultHigh
+      fillWidth.isActive = true
+    } else {
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: inset),
+        stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -inset),
+        stack.topAnchor.constraint(equalTo: contentView.topAnchor),
+        stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      ])
+    }
 
     let foreground = Self.color(arguments["foreground"]) ?? .label
     for item in arguments["items"] as? [[String: Any]] ?? [] {
@@ -148,9 +166,14 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       button.accessibilityIdentifier = id
       button.titleLabel?.numberOfLines = 1
       button.titleLabel?.adjustsFontSizeToFitWidth = false
+      button.minimumHitSize = small ? 44 : 0
       button.setContentCompressionResistancePriority(.required, for: .horizontal)
       if !customMenuTrigger {
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: minVisualSide).isActive = true
+        if small && standalone {
+          button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+          button.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        }
       }
       button.addTarget(self, action: #selector(touchDown(_:)), for: .touchDown)
       button.addTarget(self, action: #selector(pressed(_:event:)), for: .touchUpInside)
@@ -182,10 +205,14 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       switch call.method {
       case "intrinsicSize":
         // Measure UIButton's content, never the constrained platform view.
+        let minSide = self.minVisualSide
         let width = self.buttons.reduce(self.grouped ? CGFloat(8) : CGFloat(0)) {
-          $0 + max(48, $1.intrinsicContentSize.width)
+          $0 + max(minSide, $1.intrinsicContentSize.width)
         }
-        result(["width": ceil(width), "height": 48])
+        let height = self.small
+          ? max(minSide, ceil(self.buttons.first?.intrinsicContentSize.height ?? minSide))
+          : 48
+        result(["width": ceil(width), "height": height])
       case "setSuppressed":
         let state = call.arguments as? [String: Any] ?? [:]
         let epoch = state["epoch"] as? Int ?? self.interactionEpoch
@@ -216,7 +243,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private func makeContent(_ item: [String: Any]) -> AdaptiveGlassCapsuleContent {
     let title = item["title"] as? String
     let requestedIconSize = (item["iconSize"] as? NSNumber).map { CGFloat($0.doubleValue) }
-    let iconSize = requestedIconSize ?? 22
+    let iconSize = requestedIconSize ?? (small ? 18 : 22)
     var symbolConfiguration: UIImage.SymbolConfiguration?
     var image: UIImage?
     if let symbol = item["symbol"] as? String {
@@ -246,7 +273,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         // UIKit centres a symbol's typographic box, which leaves the ink of
         // a glyph such as a trash can off centre; the SwiftUI button this
         // replaces centred the ink.
-        image = Self.centringInk(of: symbolImage, in: 48, rightToLeft: rightToLeft)
+        image = Self.centringInk(of: symbolImage, in: minVisualSide, rightToLeft: rightToLeft)
           .withRenderingMode(.alwaysTemplate)
       }
     } else if standalone, let png = item["png"] as? FlutterStandardTypedData,
@@ -288,6 +315,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     var prominentForeground: UIButton.Configuration?
     if !grouped, #available(iOS 26.0, *) {
       config = prominent ? .prominentGlass() : .glass()
+      config.buttonSize = small ? .medium : .large
       config.baseBackgroundColor = Self.color(tintValue)
       config.showsActivityIndicator = loading && !prominent
       if prominent {
@@ -295,6 +323,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         // configuration resolves its colors. Keep the native button for the
         // glass, layout, and interaction, and draw the same content above it.
         var plain = UIButton.Configuration.plain()
+        plain.buttonSize = small ? .medium : .large
         plain.background.backgroundColor = .clear
         plain.showsActivityIndicator = loading && !standalone
         prominentForeground = makeConfiguration(content, in: plain, foreground: foreground,
@@ -319,13 +348,16 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       config.activityIndicatorColorTransformer = foregroundTransformer
       config.indicatorColorTransformer = foregroundTransformer
     }
-    config.imagePadding = 8
+    config.imagePadding = small ? 6 : 8
     config.imagePlacement = .leading
     // A capsule narrower than its title ends it with an ellipsis instead of
     // cutting glyphs; the accessibility label keeps the whole text.
     config.titleLineBreakMode = .byTruncatingTail
     config.contentInsets = content.title == nil
-      ? .zero : NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+      ? .zero
+      : (small
+          ? NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+          : NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     if let title = content.title {
       var attributes = AttributeContainer()
       attributes.font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
@@ -603,6 +635,17 @@ private final class AdaptiveGlassCapsuleContainer: UIView {
   }
 }
 
+/// Forwards hit-testing into arranged buttons whose minimum hit target extends
+/// beyond a compact 34-point capsule's visual bounds.
+private final class AdaptiveGlassCapsuleStackView: UIStackView {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    if super.point(inside: point, with: event) { return true }
+    return arrangedSubviews.contains {
+      !$0.isHidden && $0.isUserInteractionEnabled && $0.point(inside: convert(point, to: $0), with: event)
+    }
+  }
+}
+
 private class AdaptiveGlassCapsuleButton: UIButton {
   var actionId = ""
   var tapEnabled = false
@@ -611,6 +654,8 @@ private class AdaptiveGlassCapsuleButton: UIButton {
   var pressCancelled = false
   var longPressRecognizer: UILongPressGestureRecognizer?
   var onAccessibilityActivate: ((Bool) -> Bool)?
+  /// Minimum touch target dimension (44 points for compact buttons).
+  var minimumHitSize: CGFloat = 0
   private var prominentForeground: UIButton?
   private var prominentIconIndicator: UIActivityIndicatorView?
   // A loading button keeps its prominent material, while input and
@@ -704,6 +749,13 @@ private class AdaptiveGlassCapsuleButton: UIButton {
 
   override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
     !isProminentLoading && super.beginTracking(touch, with: event)
+  }
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    guard minimumHitSize > 0 else { return super.point(inside: point, with: event) }
+    let dx = max(0, (minimumHitSize - bounds.width) / 2)
+    let dy = max(0, (minimumHitSize - bounds.height) / 2)
+    return bounds.insetBy(dx: -dx, dy: -dy).contains(point)
   }
 
   override func accessibilityActivate() -> Bool {

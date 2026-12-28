@@ -10,9 +10,14 @@ class NativeButtonLayout {
   final TextStyle labelStyle;
   final double contentHeight;
   static const height = 48.0;
+  static const smallHeight = 34.0;
+  static const minimumHit = 44.0;
   static const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 10);
+  static const smallPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
   static const iconSize = 22.0;
+  static const smallIconSize = 18.0;
   static const imagePadding = 8.0;
+  static const smallImagePadding = 6.0;
 
   /// The point size of an SF Symbol whose glyph is about as large as a
   /// Material icon of one point: a symbol's point size is a font size.
@@ -27,12 +32,18 @@ class NativeButtonLayout {
     String? detail,
     double? iconSize,
     bool menuIndicator = false,
+    bool small = false,
   }) {
+    final baseHeight = small ? smallHeight : height;
+    final baseFont = small ? 15.0 : 17.0;
+    final insets = small ? smallPadding : padding;
+    final defaultIcon = small ? smallIconSize : NativeButtonLayout.iconSize;
+    final imgPad = small ? smallImagePadding : imagePadding;
     final style = TextStyle(
-      fontSize: textScaler.scale(17),
+      fontSize: textScaler.scale(baseFont),
       fontWeight: FontWeight.w600,
     );
-    if (label == null) return NativeButtonLayout(height, style, height);
+    if (label == null) return NativeButtonLayout(baseHeight, style, baseHeight);
     final painter = TextPainter(
       text: TextSpan(text: label, style: style),
       textDirection: direction,
@@ -40,10 +51,10 @@ class NativeButtonLayout {
     )..layout();
     // A symbol beside a title takes the title's font, otherwise the font size
     // matching the icon size; wide symbols are about 1.25 times that size.
-    final glyph = iconSize ?? NativeButtonLayout.iconSize;
+    final glyph = iconSize ?? defaultIcon;
     final symbolFont = iconSize == null ? style.fontSize! : glyph * symbolScale;
     final iconWidth = hasIcon
-        ? (usesSfSymbol ? symbolFont * 1.25 : glyph) + imagePadding
+        ? (usesSfSymbol ? symbolFont * 1.25 : glyph) + imgPad
         : 0.0;
     var detailWidth = 0.0;
     if (detail != null) {
@@ -59,20 +70,20 @@ class NativeButtonLayout {
       detailPainter.dispose();
     }
     // UIKit's pop-up indicator: a small chevron pair and its padding.
-    final indicatorWidth = menuIndicator ? textScaler.scale(17) + 6 : 0.0;
+    final indicatorWidth = menuIndicator ? textScaler.scale(baseFont) + 6 : 0.0;
     final width = math.max(
-      height,
+      baseHeight,
       (painter.width +
               detailWidth +
               indicatorWidth +
-              padding.horizontal +
+              insets.horizontal +
               iconWidth +
               4)
           .ceilToDouble(),
     );
     final contentHeight = math.max(
-      height,
-      (math.max(painter.height, hasIcon ? glyph : 0) + padding.vertical)
+      baseHeight,
+      (math.max(painter.height, hasIcon ? glyph : 0) + insets.vertical)
           .ceilToDouble(),
     );
     painter.dispose();

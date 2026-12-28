@@ -1,3 +1,13 @@
+## 0.11.0
+
+- `LiquidGlassButton` gains `expand` to fill a bounded width horizontally while
+  keeping its label and icon centered, for full-width primary calls to action
+  in cards and sheets.
+- `LiquidGlassButton` and `LiquidGlassButton.icon` gain `size`
+  (`LiquidGlassButtonSize.regular` and `LiquidGlassButtonSize.small`). A small
+  button uses UIKit's medium 34-point glass capsule on iOS 26+ while keeping a
+  44-point touch target, and grows with Dynamic Type.
+
 ## 0.10.0
 
 - Flutter fallback surfaces use solid fills, fine outlines, and soft shadows.

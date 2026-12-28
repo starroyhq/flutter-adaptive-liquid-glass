@@ -9,6 +9,11 @@ imports use `flutter_adaptive_liquid_glass`, following Dart's
 [package naming rules](https://dart.dev/tools/pub/pubspec#name); hyphens are not
 valid in a pubspec package name.
 
+Version **0.11.0** adds `LiquidGlassButton.expand` for full-width primary calls
+to action and `LiquidGlassButtonSize.small` for compact 34-point glass capsules
+that preserve a 44-point touch target. See the
+[0.11.0 release notes](doc/release-0.11.0.md).
+
 Version **0.10.0** uses flat, outlined Flutter surfaces on fallback paths and
 adds custom native menu triggers and programmatic menus. See the
 [0.10.0 release notes](doc/release-0.10.0.md).
@@ -123,7 +128,7 @@ Or add the version to your app's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_adaptive_liquid_glass: ^0.9.2
+  flutter_adaptive_liquid_glass: ^0.11.0
 ```
 
 Requires Flutter 3.41.2 or later and Dart 3.11 or later. Supported platforms are

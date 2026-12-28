@@ -227,4 +227,82 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets(
+    'LiquidGlassButton supports small size with 44-point touch box and expand full-width sizing',
+    (tester) async {
+      final created = _recordPlatformViews(tester);
+      await tester.pumpWidget(
+        _native(
+          SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LiquidGlassButton(
+                  label: 'Tag',
+                  size: LiquidGlassButtonSize.small,
+                  onPressed: () {},
+                ),
+                LiquidGlassButton(
+                  label: 'Start Brew',
+                  prominent: true,
+                  expand: true,
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(created, hasLength(2));
+      expect(created.first['small'], isTrue);
+      expect(created.last['small'], isFalse);
+      expect(tester.getSize(find.byType(LiquidGlassButton).first).height, 44);
+      expect(
+        tester.getSize(find.byType(LiquidGlassButton).last),
+        const Size(320, 48),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LiquidGlassTheme(
+            data: const LiquidGlassThemeData(mode: LiquidGlassMode.fallback),
+            child: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 320,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LiquidGlassButton(
+                        label: 'Tag',
+                        size: LiquidGlassButtonSize.small,
+                        onPressed: () {},
+                      ),
+                      LiquidGlassButton(
+                        label: 'Start Brew',
+                        prominent: true,
+                        expand: true,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.getSize(find.byType(LiquidGlassButton).first).height,
+        greaterThanOrEqualTo(44),
+      );
+      expect(tester.getSize(find.byType(LiquidGlassButton).last).width, 320);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 }

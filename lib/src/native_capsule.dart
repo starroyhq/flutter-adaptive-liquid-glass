@@ -26,18 +26,23 @@ class NativeCapsuleItem {
     this.detail,
     this.icon,
     this.sfSymbol,
+    this.iconPng,
     this.iconColor,
     this.iconSize,
+    this.badge,
+    this.menu,
     this.menuIndicator = false,
     this.onPressed,
     this.onLongPress,
     this.longPressSemanticLabel,
   });
   final String id, label;
-  final String? title, detail, sfSymbol;
+  final String? title, detail, sfSymbol, badge;
   final IconData? icon;
+  final Uint8List? iconPng;
   final Color? iconColor;
   final double? iconSize;
+  final NativeCapsuleMenu? menu;
   final bool menuIndicator;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
@@ -78,20 +83,23 @@ class NativeCapsule extends StatefulWidget {
     this.loading = false,
     this.standaloneIcon = false,
     this.small = false,
+    this.bar = false,
     this.expand = false,
     this.menu,
     this.menuTriggerChild,
   }) : assert(!standaloneIcon || (!grouped && items.length == 1)),
        assert(!loading || (!grouped && items.length == 1)),
        assert(!small || !grouped),
+       assert(!small || !bar),
        assert(
-         !expand || (!grouped && !standaloneIcon && menuTriggerChild == null),
+         !expand ||
+             (!grouped && !standaloneIcon && !bar && menuTriggerChild == null),
        ),
        assert(menuTriggerChild == null || (menu != null && !standaloneIcon)),
        assert(menu == null || (!grouped && items.length == 1 && !loading));
   final List<NativeCapsuleItem> items;
   final bool grouped, prominent, loading;
-  final bool small, expand;
+  final bool small, bar, expand;
   final Color? foregroundColor;
   final NativeCapsuleMenu? menu;
 
@@ -129,9 +137,15 @@ class _NativeCapsuleState extends State<NativeCapsule>
 
   int get _iconSignature => Object.hash(
     widget.small,
+    widget.bar,
     Object.hashAll(
       widget.items.map(
-        (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+        (item) => Object.hash(
+          item.icon,
+          item.sfSymbol,
+          item.iconPng == null ? 0 : Object.hashAll(item.iconPng!),
+          item.iconSize,
+        ),
       ),
     ),
   );
@@ -157,11 +171,13 @@ class _NativeCapsuleState extends State<NativeCapsule>
 
   void _syncInteraction({bool force = false}) {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final hasAnyMenu =
+        widget.menu != null || widget.items.any((item) => item.menu != null);
     final state = {
       'suppressed': _covered,
       'interactionEnabled':
           (lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
-          (widget.menu == null || nativeCapsuleActionAllowed(context)),
+          (!hasAnyMenu || nativeCapsuleActionAllowed(context)),
     };
     final changed = !mapEquals(_interactionState, state);
     if (changed) {
@@ -189,9 +205,15 @@ class _NativeCapsuleState extends State<NativeCapsule>
     super.didUpdateWidget(oldWidget);
     final old = Object.hash(
       oldWidget.small,
+      oldWidget.bar,
       Object.hashAll(
         oldWidget.items.map(
-          (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+          (item) => Object.hash(
+            item.icon,
+            item.sfSymbol,
+            item.iconPng == null ? 0 : Object.hashAll(item.iconPng!),
+            item.iconSize,
+          ),
         ),
       ),
     );
@@ -209,7 +231,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
     _iconsReady = false;
     for (var index = 0; index < widget.items.length; ++index) {
       final item = widget.items[index], icon = widget.items[index].icon;
-      if (item.sfSymbol != null || icon == null) continue;
+      if (item.iconPng != null || item.sfSymbol != null || icon == null) {
+        continue;
+      }
       if (widget.standaloneIcon) {
         // The standalone button trims the padded glyph square natively.
         final png = await nativeIconPng(icon);
@@ -291,6 +315,27 @@ class _NativeCapsuleState extends State<NativeCapsule>
         }
         return null;
       }
+      if (call.method == 'menuSelected' || call.method == 'menuCanceled') {
+        for (final item in widget.items) {
+          if (item.id != arguments['id']) continue;
+          final itemMenu = item.menu;
+          if (itemMenu == null ||
+              !itemMenu.enabled ||
+              arguments['revision'] != itemMenu.revision) {
+            return null;
+          }
+          final itemId = arguments['itemId'];
+          if (call.method == 'menuSelected' && itemId is int) {
+            _lastEvent = sequence;
+            itemMenu.onSelected(itemId);
+          } else if (call.method == 'menuCanceled') {
+            _lastEvent = sequence;
+            itemMenu.onCanceled();
+          }
+          break;
+        }
+        return null;
+      }
       if (call.method != 'pressed' && call.method != 'longPressed') return null;
       _lastEvent = sequence;
       for (final item in widget.items) {
@@ -360,9 +405,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
   Widget _buildCapsule(BuildContext context) {
     _syncInteraction();
     final theme = Theme.of(context),
-        fontSize = MediaQuery.textScalerOf(
-          context,
-        ).scale(widget.small ? 15 : 17);
+        fontSize = widget.bar
+            ? 17.0
+            : MediaQuery.textScalerOf(context).scale(widget.small ? 15 : 17);
     final colors = theme.colorScheme;
     final glassColors = LiquidGlassTheme.of(context).colors;
     // UIKit lays out the actions, and each icon beside its title, in this
@@ -381,6 +426,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
       'grouped': widget.grouped,
       'standaloneIcon': widget.standaloneIcon,
       'small': widget.small,
+      'bar': widget.bar,
       'customMenuTrigger': widget.menuTriggerChild != null,
       'prominent': widget.prominent,
       'loading': widget.loading,
@@ -409,10 +455,18 @@ class _NativeCapsuleState extends State<NativeCapsule>
             'iconColor': widget.items[i].iconColor?.toARGB32(),
             'iconSize': widget.items[i].iconSize,
             'menuIndicator': widget.items[i].menuIndicator,
-            'png': _icons[i],
+            'png': widget.items[i].iconPng ?? _icons[i],
+            'template': widget.items[i].iconPng == null,
             // Flutter draws the glyph left to right; the native view mirrors it.
             'mirror':
-                rtl && (widget.items[i].icon?.matchTextDirection ?? false),
+                widget.items[i].iconPng == null &&
+                rtl &&
+                (widget.items[i].icon?.matchTextDirection ?? false),
+            if (widget.items[i].badge != null) 'badge': widget.items[i].badge,
+            if (widget.items[i].menu case final itemMenu?) ...{
+              'menu': {'revision': itemMenu.revision, 'items': itemMenu.items},
+              'menuEnabled': itemMenu.enabled,
+            },
             'enabled':
                 widget.items[i].onPressed != null ||
                 widget.items[i].onLongPress != null,
@@ -433,13 +487,18 @@ class _NativeCapsuleState extends State<NativeCapsule>
       for (final item in widget.items) ...[
         item.onPressed != null,
         item.onLongPress != null,
+        item.menu?.revision,
+        item.menu?.enabled,
       ],
     ];
     final dynamicState = [
       widget.prominent,
       params['foreground'],
       params['tint'],
-      for (final item in widget.items) item.iconColor?.toARGB32(),
+      for (final item in widget.items) ...[
+        item.iconColor?.toARGB32(),
+        item.badge,
+      ],
       ...enabledState,
     ];
     _latestDynamic = {
@@ -452,6 +511,11 @@ class _NativeCapsuleState extends State<NativeCapsule>
         for (final item in widget.items)
           {
             'iconColor': item.iconColor?.toARGB32(),
+            if (item.badge != null) 'badge': item.badge,
+            if (item.menu case final itemMenu?) ...{
+              'menu': {'revision': itemMenu.revision, 'items': itemMenu.items},
+              'menuEnabled': itemMenu.enabled,
+            },
             'enabled': item.onPressed != null || item.onLongPress != null,
             'tapEnabled': item.onPressed != null,
             'longPressEnabled': item.onLongPress != null,
@@ -465,6 +529,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
       widget.grouped,
       widget.standaloneIcon,
       widget.small,
+      widget.bar,
       menu != null,
       widget.menuTriggerChild != null,
       Object.hashAll(
@@ -476,7 +541,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
             item.label,
             item.icon,
             item.sfSymbol,
+            item.iconPng == null ? 0 : Object.hashAll(item.iconPng!),
             item.iconSize,
+            item.menu != null,
             item.menuIndicator,
             item.onLongPress != null,
             item.longPressSemanticLabel,
@@ -505,23 +572,30 @@ class _NativeCapsuleState extends State<NativeCapsule>
     }
     final generation = _viewGeneration;
     var estimate = widget.grouped && widget.items.length > 1 ? 8.0 : 0.0;
-    var height = widget.small
+    var height = widget.bar
+        ? NativeButtonLayout.barHeight
+        : widget.small
         ? NativeButtonLayout.smallHeight
         : NativeButtonLayout.height;
     for (final item in widget.items) {
       final layout = NativeButtonLayout.measure(
         label: item.title,
         detail: item.detail,
-        hasIcon: widget.loading || item.icon != null || item.sfSymbol != null,
+        hasIcon:
+            widget.loading ||
+            item.icon != null ||
+            item.sfSymbol != null ||
+            item.iconPng != null,
         usesSfSymbol: !widget.loading && item.sfSymbol != null,
         iconSize: widget.loading ? (widget.small ? 16 : 20) : item.iconSize,
         menuIndicator: item.menuIndicator,
         textScaler: MediaQuery.textScalerOf(context),
         direction: Directionality.of(context),
         small: widget.small,
+        bar: widget.bar,
       );
       estimate += layout.width;
-      if (!widget.grouped && layout.contentHeight > height) {
+      if (!widget.grouped && !widget.bar && layout.contentHeight > height) {
         height = layout.contentHeight;
       }
     }
@@ -530,17 +604,25 @@ class _NativeCapsuleState extends State<NativeCapsule>
         : estimate;
     final boxWidth = widget.small
         ? math.max(NativeButtonLayout.minimumHit, intrinsicWidth)
+        : widget.bar
+        ? math.max(NativeButtonLayout.barHeight, intrinsicWidth)
         : intrinsicWidth;
     final boxHeight = widget.small
         ? math.max(NativeButtonLayout.minimumHit, height)
+        : widget.bar
+        ? NativeButtonLayout.barHeight
         : height;
     if (widget.standaloneIcon && !_iconsReady) {
       final item = widget.items.single;
       // Reserve the button's space until its bitmap is drawn.
-      if (item.sfSymbol == null && item.icon != null) {
+      if (item.sfSymbol == null && item.iconPng == null && item.icon != null) {
         return SizedBox(width: boxWidth, height: boxHeight);
       }
     }
+    final hasAnyItemMenu = widget.items.any((item) => item.menu != null);
+    final hasEnabledItemMenu = widget.items.any(
+      (item) => item.menu != null && item.menu!.enabled,
+    );
     final view = NativeVisibility(
       child: UiKitView(
         key: ValueKey(signature),
@@ -553,6 +635,17 @@ class _NativeCapsuleState extends State<NativeCapsule>
             // Give UIKit the initial touch for its press-and-drag gesture.
             if (menu.enabled)
               Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+          ] else if (hasAnyItemMenu) ...[
+            if (hasEnabledItemMenu)
+              Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)
+            else ...[
+              if (widget.items.any((item) => item.onPressed != null))
+                Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+              if (widget.items.any((item) => item.onLongPress != null))
+                Factory<LongPressGestureRecognizer>(
+                  () => LongPressGestureRecognizer(),
+                ),
+            ],
           ] else ...[
             Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
             if (widget.items.any((item) => item.onLongPress != null))

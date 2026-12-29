@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'actions.dart';
+import 'controls.dart';
 import 'fallback_pressable.dart';
 import 'feedback.dart';
 import 'native_button_layout.dart';
@@ -13,13 +14,20 @@ import 'theme.dart';
 /// Adjacent actions share one continuous glass capsule, including on iOS.
 /// Individual actions are plain buttons, never nested glass circles.
 class LiquidGlassButtonGroup extends StatelessWidget {
-  LiquidGlassButtonGroup({super.key, required this.actions})
-    : assert(actions.isNotEmpty),
-      assert(
-        actions.map((action) => action.id).toSet().length == actions.length,
-      );
+  LiquidGlassButtonGroup({
+    super.key,
+    required this.actions,
+    this.size = LiquidGlassButtonSize.regular,
+  }) : assert(actions.isNotEmpty),
+       assert(size != LiquidGlassButtonSize.small),
+       assert(
+         actions.map((action) => action.id).toSet().length == actions.length,
+       );
 
   final List<LiquidGlassAction> actions;
+
+  /// [LiquidGlassButtonSize.bar] builds a navigation bar's 44-point capsule.
+  final LiquidGlassButtonSize size;
 
   @override
   Widget build(BuildContext context) {
@@ -30,9 +38,10 @@ class LiquidGlassButtonGroup extends StatelessWidget {
       action.label,
       style: foreground == null ? null : TextStyle(color: foreground),
     );
+    final isBar = size == LiquidGlassButtonSize.bar;
     final nativeMode =
         LiquidGlassTheme.modeOf(context) == LiquidGlassMode.native;
-    final largeText = MediaQuery.textScalerOf(context).scale(17) > 24;
+    final largeText = !isBar && MediaQuery.textScalerOf(context).scale(17) > 24;
     if (nativeMode && largeText) {
       reportNativeFallback(
         'LiquidGlassButtonGroup',
@@ -51,23 +60,30 @@ class LiquidGlassButtonGroup extends StatelessWidget {
                 label: action.label,
                 title:
                     action.showLabel ||
-                        action.icon == null && action.sfSymbol == null
+                        (action.icon == null &&
+                            action.sfSymbol == null &&
+                            action.iconPng == null)
                     ? action.label
                     : null,
                 icon: action.icon,
                 sfSymbol: action.sfSymbol,
+                iconPng: action.iconPng,
+                badge: action.badge,
                 onPressed: action.onPressed,
                 onLongPress: action.onLongPress,
                 longPressSemanticLabel: action.longPressSemanticLabel,
               ),
           ],
           grouped: true,
+          bar: isBar,
         ),
       );
     }
     final single = actions.length == 1;
+    final radius = isBar ? 22.0 : 24.0;
+    final minSide = isBar ? 44.0 : 48.0;
     return LiquidGlassSurface(
-      radius: 24,
+      radius: radius,
       style: LiquidGlassSurfaceStyle.control,
       padding: EdgeInsets.symmetric(horizontal: single ? 0 : 4),
       child: Row(
@@ -103,14 +119,14 @@ class LiquidGlassButtonGroup extends StatelessWidget {
                   color: Colors.transparent,
                   child: FallbackPressable(
                     key: ValueKey(action.id),
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(radius),
                     onTap: action.onPressed,
                     onLongPress: action.onLongPress,
                     longPressSemanticLabel: action.longPressSemanticLabel,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
+                      constraints: BoxConstraints(
+                        minWidth: minSide,
+                        minHeight: minSide,
                       ),
                       child: Opacity(
                         opacity:
@@ -122,10 +138,12 @@ class LiquidGlassButtonGroup extends StatelessWidget {
                           padding: EdgeInsets.symmetric(
                             horizontal:
                                 single &&
-                                    (action.icon == null || action.showLabel)
+                                    ((action.icon == null &&
+                                            action.iconPng == null) ||
+                                        action.showLabel)
                                 ? 16
                                 : 12,
-                            vertical: 10,
+                            vertical: isBar ? 8 : 10,
                           ),
                           child: action.icon == null
                               ? label(action)

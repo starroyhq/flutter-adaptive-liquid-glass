@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'controls.dart';
@@ -7,8 +9,9 @@ import 'fallback_pressable.dart';
 import 'fallback_selection_track.dart';
 import 'feedback.dart';
 import 'menu.dart';
+import 'menu_data.dart';
+import 'native_capsule.dart';
 import 'native_fallback_report.dart';
-import 'native_navigation_bar.dart';
 import 'native_tab_bar.dart';
 import 'native_tab_item.dart';
 import 'surface.dart';
@@ -350,107 +353,90 @@ class LiquidGlassNavigationBar extends StatelessWidget
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final glassColors = LiquidGlassTheme.of(context).colors;
+    final foreground = glassColors.foreground ?? theme.colorScheme.onSurface;
     final all = [...leading, ...actions];
     assert(
       all.map((action) => action.id).toSet().length == all.length,
       'Navigation bar action IDs must be unique across both sides.',
     );
-    // Long-press actions and large text still use the Flutter title layout.
+    final ios = theme.platform == TargetPlatform.iOS;
     final nativeMode =
         LiquidGlassTheme.modeOf(context) == LiquidGlassMode.native;
-    final reasons = <(String, String)>[
-      if (all.any((action) => action.onLongPress != null))
-        (
-          'an action has onLongPress',
-          'Remove onLongPress from the bar actions for the native bar.',
-        ),
-      if (MediaQuery.textScalerOf(context).scale(17) > 24)
-        (
-          'the text scale is above the native bar\'s fixed height',
-          'The native bar returns at a smaller text size.',
-        ),
-    ];
+    final margin = ios
+        ? (MediaQuery.sizeOf(context).width >= 414 ? 20.0 : 16.0)
+        : 12.0;
     if (nativeMode) {
-      for (final (reason, fix) in reasons) {
-        reportNativeFallback('LiquidGlassNavigationBar', reason, fix);
-      }
-    }
-    if (nativeMode && reasons.isEmpty) {
+      // Flutter lays the bar out inside system margins while UIKit renders each
+      // 44-point bar button or grouped capsule, avoiding UINavigationBar's
+      // iOS 27.2 window-edge leading margin regression during slide transitions.
+      final heading = _nativeHeading(context, foreground, centered: ios);
       return SafeArea(
         bottom: false,
-        child: NativeCoverFallback(
-          fallback: (_) => this,
-          child: NativeVisibility(
-            child: NativeNavigationBar(
-              title: title,
-              subtitle: subtitle,
-              tintColor:
-                  glassColors.foreground ??
-                  glassColors.accent ??
-                  Theme.of(context).colorScheme.primary,
-              leading: leading,
-              actions: actions,
+        child: SizedBox(
+          height: preferredSize.height,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: margin),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final available = (constraints.maxWidth - 48).clamp(
+                  0.0,
+                  double.infinity,
+                );
+                final sideWidth =
+                    ios || (leading.isNotEmpty && actions.isNotEmpty)
+                    ? available / 2
+                    : available.toDouble();
+                Widget sideTray(List<LiquidGlassAction> items) => items.isEmpty
+                    ? const SizedBox.shrink()
+                    : ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: sideWidth),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          primary: false,
+                          child: _NativeNavigationTray(
+                            actions: items,
+                            foregroundColor: foreground,
+                          ),
+                        ),
+                      );
+                if (ios) {
+                  return CustomMultiChildLayout(
+                    delegate: _CenteredNavigationLayout(
+                      Directionality.of(context),
+                    ),
+                    children: [
+                      LayoutId(
+                        id: _NavigationSlot.leading,
+                        child: sideTray(leading),
+                      ),
+                      LayoutId(id: _NavigationSlot.title, child: heading),
+                      LayoutId(
+                        id: _NavigationSlot.trailing,
+                        child: sideTray(actions),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    sideTray(leading),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: heading,
+                      ),
+                    ),
+                    sideTray(actions),
+                  ],
+                );
+              },
             ),
           ),
         ),
       );
     }
-    // Like the native bar's items, a grouped bar action shows its icon or
-    // its label, never both.
-    List<LiquidGlassAction> barGroup(List<LiquidGlassAction> actions) => [
-      for (final action in actions)
-        action.showLabel
-            ? LiquidGlassAction(
-                id: action.id,
-                label: action.label,
-                icon: action.icon,
-                sfSymbol: action.sfSymbol,
-                onPressed: action.onPressed,
-                onLongPress: action.onLongPress,
-                longPressSemanticLabel: action.longPressSemanticLabel,
-              )
-            : action,
-    ];
-    Widget actionButton(LiquidGlassAction action) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: LiquidGlassButton(
-        label: action.icon == null ? action.label : null,
-        semanticLabel: action.label,
-        icon: action.icon,
-        sfSymbol: action.sfSymbol,
-        onPressed: action.onPressed,
-        onLongPress: action.onLongPress,
-        longPressSemanticLabel: action.longPressSemanticLabel,
-      ),
-    );
-    Widget actionTray(List<LiquidGlassAction> items) {
-      if (items.isEmpty) return const SizedBox.shrink();
-      if (items.any(
-        (action) =>
-            action.menu != null ||
-            action.badge != null ||
-            action.iconPng != null,
-      )) {
-        return LiquidGlassSurface(
-          radius: 24,
-          style: LiquidGlassSurfaceStyle.control,
-          padding: EdgeInsets.symmetric(horizontal: items.length > 1 ? 4 : 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in items)
-                _NavigationAction(key: ValueKey(item.id), action: item),
-            ],
-          ),
-        );
-      }
-      return items.length > 1
-          ? LiquidGlassButtonGroup(actions: barGroup(items))
-          : actionButton(items.single);
-    }
-
-    final centerTitle = Theme.of(context).platform == TargetPlatform.iOS;
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -463,8 +449,7 @@ class LiquidGlassNavigationBar extends StatelessWidget
               0.0,
               double.infinity,
             );
-            final sideWidth =
-                centerTitle || (leading.isNotEmpty && actions.isNotEmpty)
+            final sideWidth = ios || (leading.isNotEmpty && actions.isNotEmpty)
                 ? available / 2
                 : available.toDouble();
             Widget tray(List<LiquidGlassAction> items) => items.isEmpty
@@ -474,15 +459,15 @@ class LiquidGlassNavigationBar extends StatelessWidget
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       primary: false,
-                      child: actionTray(items),
+                      child: _FallbackNavigationTray(items: items),
                     ),
                   );
             final heading = _fallbackTitle(
               context,
               glassColors.foreground,
-              centered: centerTitle,
+              centered: ios,
             );
-            if (centerTitle) {
+            if (ios) {
               return SizedBox(
                 height: preferredSize.height - 16,
                 child: CustomMultiChildLayout(
@@ -516,6 +501,53 @@ class LiquidGlassNavigationBar extends StatelessWidget
         ),
       ),
     );
+  }
+
+  Widget _nativeHeading(
+    BuildContext context,
+    Color foreground, {
+    required bool centered,
+  }) {
+    final titleStyle = TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w600,
+      color: foreground,
+    );
+    Widget heading = Semantics(
+      header: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: centered
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: centered ? TextAlign.center : TextAlign.start,
+            style: titleStyle,
+          ),
+          if (subtitle != null)
+            Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: centered ? TextAlign.center : TextAlign.start,
+              style: TextStyle(
+                fontSize: 12,
+                color: foreground.withValues(alpha: .6),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (centered) {
+      heading = MediaQuery.withNoTextScaling(child: heading);
+    } else if (subtitle != null) {
+      heading = FittedBox(fit: BoxFit.scaleDown, child: heading);
+    }
+    return heading;
   }
 
   Widget _fallbackTitle(
@@ -609,6 +641,191 @@ class _CenteredNavigationLayout extends MultiChildLayoutDelegate {
   @override
   bool shouldRelayout(_CenteredNavigationLayout oldDelegate) =>
       direction != oldDelegate.direction;
+}
+
+/// Renders a navigation bar side tray using Flutter fallback surfaces and buttons.
+class _FallbackNavigationTray extends StatelessWidget {
+  const _FallbackNavigationTray({required this.items});
+
+  final List<LiquidGlassAction> items;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    if (items.any(
+      (action) =>
+          action.menu != null || action.badge != null || action.iconPng != null,
+    )) {
+      return LiquidGlassSurface(
+        radius: 24,
+        style: LiquidGlassSurfaceStyle.control,
+        padding: EdgeInsets.symmetric(horizontal: items.length > 1 ? 4 : 0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final item in items)
+              _NavigationAction(key: ValueKey(item.id), action: item),
+          ],
+        ),
+      );
+    }
+    if (items.length > 1) {
+      return LiquidGlassButtonGroup(
+        actions: [
+          for (final action in items)
+            action.showLabel
+                ? LiquidGlassAction(
+                    id: action.id,
+                    label: action.label,
+                    icon: action.icon,
+                    sfSymbol: action.sfSymbol,
+                    onPressed: action.onPressed,
+                    onLongPress: action.onLongPress,
+                    longPressSemanticLabel: action.longPressSemanticLabel,
+                  )
+                : action,
+        ],
+      );
+    }
+    final action = items.single;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: LiquidGlassButton(
+        label: action.icon == null ? action.label : null,
+        semanticLabel: action.label,
+        icon: action.icon,
+        sfSymbol: action.sfSymbol,
+        onPressed: action.onPressed,
+        onLongPress: action.onLongPress,
+        longPressSemanticLabel: action.longPressSemanticLabel,
+      ),
+    );
+  }
+}
+
+class _NativeNavigationMenuEntry {
+  _NativeNavigationMenuEntry(this.items, this.revision);
+
+  final List<LiquidGlassMenuItem<String>> items;
+  int revision;
+  NativeMenuPayload<String>? payload;
+}
+
+/// Renders one side of a native navigation bar as a 44-point glass button or
+/// shared capsule, preparing any per-item UIKit menus and badges.
+class _NativeNavigationTray extends StatefulWidget {
+  const _NativeNavigationTray({
+    required this.actions,
+    required this.foregroundColor,
+  });
+
+  final List<LiquidGlassAction> actions;
+  final Color foregroundColor;
+
+  @override
+  State<_NativeNavigationTray> createState() => _NativeNavigationTrayState();
+}
+
+class _NativeNavigationTrayState extends State<_NativeNavigationTray> {
+  final _menus = <String, _NativeNavigationMenuEntry>{};
+  int _menuRevision = 0;
+
+  static bool _showsTitle(LiquidGlassAction action) =>
+      action.icon == null && action.sfSymbol == null && action.iconPng == null;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepareMenus();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NativeNavigationTray oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _prepareMenus();
+  }
+
+  void _prepareMenus() {
+    final menus = {
+      for (final action in widget.actions)
+        if (action.menu != null) action.id: action.menu!.items,
+    };
+    _menus.removeWhere((id, _) => !menus.containsKey(id));
+    for (final entry in menus.entries) {
+      final previous = _menus[entry.key];
+      if (previous != null && sameMenuItems(previous.items, entry.value)) {
+        continue;
+      }
+      final menu = _NativeNavigationMenuEntry(
+        snapshotMenuItems(entry.value, <String>{}),
+        ++_menuRevision,
+      );
+      _menus[entry.key] = menu;
+      if (menu.items.isNotEmpty) unawaited(_prepareMenu(entry.key, menu));
+    }
+  }
+
+  Future<void> _prepareMenu(String id, _NativeNavigationMenuEntry menu) async {
+    final payload = await prepareNativeMenu(menu.items);
+    if (!mounted || _menus[id] != menu) return;
+    setState(() {
+      menu.payload = payload;
+      menu.revision = ++_menuRevision;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final single = widget.actions.length == 1;
+    final standaloneIcon = single && !_showsTitle(widget.actions.single);
+    return NativeCoverFallback(
+      fallback: (_) => _FallbackNavigationTray(items: widget.actions),
+      child: NativeCapsule(
+        bar: true,
+        grouped: !single,
+        standaloneIcon: standaloneIcon,
+        foregroundColor: widget.foregroundColor,
+        items: [
+          for (final action in widget.actions)
+            NativeCapsuleItem(
+              id: action.id,
+              label: action.label,
+              title: _showsTitle(action) ? action.label : null,
+              icon: action.icon,
+              sfSymbol: action.sfSymbol,
+              iconPng: action.iconPng,
+              badge: action.badge,
+              menu: action.menu == null ? null : _itemMenu(context, action),
+              onPressed: action.onPressed,
+              onLongPress: action.onLongPress,
+              longPressSemanticLabel: action.longPressSemanticLabel,
+            ),
+        ],
+      ),
+    );
+  }
+
+  NativeCapsuleMenu? _itemMenu(BuildContext context, LiquidGlassAction action) {
+    final model = action.menu;
+    final entry = _menus[action.id];
+    if (model == null || entry == null) return null;
+    final enabled = model.enabled && entry.payload != null;
+    return NativeCapsuleMenu(
+      revision: entry.revision,
+      items: entry.payload?.items ?? const <Map<String, Object?>>[],
+      enabled: enabled,
+      onSelected: (itemId) {
+        if (!mounted ||
+            !model.enabled ||
+            !LiquidGlassFeedback.canInteract(context)) {
+          return;
+        }
+        final value = entry.payload?.values[itemId];
+        if (value != null) model.onSelected(value);
+      },
+      onCanceled: () {},
+    );
+  }
 }
 
 /// A plain Flutter action inside the navigation tray's shared surface.

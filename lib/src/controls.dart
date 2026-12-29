@@ -14,8 +14,10 @@ import 'native_segmented_control.dart';
 ///
 /// A [regular] button is 48 points tall at the default text size. A [small]
 /// button uses a compact 34-point capsule at the default text size while
-/// keeping a 44-point touch target, and both grow with Dynamic Type.
-enum LiquidGlassButtonSize { regular, small }
+/// keeping a 44-point touch target, and both grow with Dynamic Type. A [bar]
+/// button is 44 points tall at every text size, as UIKit draws navigation bar
+/// buttons.
+enum LiquidGlassButtonSize { regular, small, bar }
 
 class LiquidGlassButton extends StatelessWidget {
   /// An icon-only button with a required accessibility label.
@@ -132,6 +134,7 @@ class LiquidGlassButton extends StatelessWidget {
         : glassColors.foreground ?? colors.onSurface;
     final accent = glassColors.accent ?? colors.primary;
     final isSmall = size == LiquidGlassButtonSize.small;
+    final isBar = size == LiquidGlassButtonSize.bar;
     final nativeMode =
         LiquidGlassTheme.modeOf(context) == LiquidGlassMode.native;
     if (nativeMode) {
@@ -143,6 +146,7 @@ class LiquidGlassButton extends StatelessWidget {
           foregroundColor: textColor,
           loading: loading,
           small: isSmall,
+          bar: isBar,
           expand: expand,
           items: [
             NativeCapsuleItem(
@@ -195,7 +199,12 @@ class LiquidGlassButton extends StatelessWidget {
         ],
       ],
     );
-    final radius = isSmall ? 20.0 : 24.0;
+    final radius = isSmall
+        ? 20.0
+        : isBar
+        ? 22.0
+        : 24.0;
+    final compactBox = isSmall || isBar;
     final button = Material(
       color: emphasized ? accent : Colors.transparent,
       borderRadius: BorderRadius.circular(radius),
@@ -205,16 +214,24 @@ class LiquidGlassButton extends StatelessWidget {
         onLongPress: longCallback,
         longPressSemanticLabel: longPressSemanticLabel,
         child: ConstrainedBox(
-          // A small button still keeps a 44-point touch target.
-          constraints: isSmall
+          // A small or bar button keeps a 44-point touch target.
+          constraints: compactBox
               ? const BoxConstraints(minHeight: 44, minWidth: 44)
               : const BoxConstraints(minHeight: 48, minWidth: 48),
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: label == null
-                  ? (isSmall ? 10 : 12)
-                  : (isSmall ? 14 : 18),
-              vertical: isSmall ? 6 : 10,
+                  ? (compactBox ? 10 : 12)
+                  : (isSmall
+                        ? 14
+                        : isBar
+                        ? 16
+                        : 18),
+              vertical: isSmall
+                  ? 6
+                  : isBar
+                  ? 8
+                  : 10,
             ),
             child: Center(
               widthFactor: expand ? null : 1,

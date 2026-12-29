@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'material_capabilities.dart';
+
 /// Install once at the app root with the same mode as MaterialApp.themeMode.
 ///
 /// Native platform views otherwise inherit the device appearance even when
@@ -49,6 +51,7 @@ class _LiquidGlassAppearanceState extends State<LiquidGlassAppearance> {
   @override
   void initState() {
     super.initState();
+    LiquidGlassMaterialCapabilitiesStore.ensureLoaded();
     _synchronize();
   }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'colors.dart';
 import 'feedback_data.dart';
+import 'material_capabilities.dart';
 import 'native_platform.dart';
 export 'colors.dart';
 export 'feedback_data.dart';
@@ -16,6 +17,7 @@ class LiquidGlassThemeData {
     this.reduceTransparency = false,
     this.reduceMotion = false,
     this.blurSigma = 20,
+    this.materialQuality = LiquidGlassMaterialQuality.auto,
     this.colors = const LiquidGlassColors(),
     this.feedback = const LiquidGlassFeedbackData(),
   }) : assert(blurSigma >= 0 && blurSigma <= 40);
@@ -24,9 +26,9 @@ class LiquidGlassThemeData {
   final bool reduceTransparency;
   final bool reduceMotion;
 
-  /// Retained for source compatibility. Flutter-drawn materials do not blur
-  /// the backdrop; UIKit controls their native counterparts.
+  /// Backdrop blur used by the Flutter material fallback.
   final double blurSigma;
+  final LiquidGlassMaterialQuality materialQuality;
   final LiquidGlassColors colors;
   final LiquidGlassFeedbackData feedback;
 
@@ -35,6 +37,7 @@ class LiquidGlassThemeData {
     bool? reduceTransparency,
     bool? reduceMotion,
     double? blurSigma,
+    LiquidGlassMaterialQuality? materialQuality,
     LiquidGlassColors? colors,
     LiquidGlassFeedbackData? feedback,
   }) => LiquidGlassThemeData(
@@ -42,6 +45,7 @@ class LiquidGlassThemeData {
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
     reduceMotion: reduceMotion ?? this.reduceMotion,
     blurSigma: blurSigma ?? this.blurSigma,
+    materialQuality: materialQuality ?? this.materialQuality,
     colors: colors ?? this.colors,
     feedback: feedback ?? this.feedback,
   );
@@ -54,6 +58,7 @@ class LiquidGlassThemeData {
           reduceTransparency == other.reduceTransparency &&
           reduceMotion == other.reduceMotion &&
           blurSigma == other.blurSigma &&
+          materialQuality == other.materialQuality &&
           colors == other.colors &&
           feedback == other.feedback;
 
@@ -63,6 +68,7 @@ class LiquidGlassThemeData {
     reduceTransparency,
     reduceMotion,
     blurSigma,
+    materialQuality,
     colors,
     feedback,
   );

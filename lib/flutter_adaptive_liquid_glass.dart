@@ -2,6 +2,7 @@
 library;
 
 export 'src/theme.dart';
+export 'src/material_capabilities.dart';
 export 'src/appearance.dart';
 export 'src/surface.dart';
 export 'src/controls.dart';

@@ -18,7 +18,7 @@ final class AdaptiveLiquidGlassCapsuleFactory: NSObject, FlutterPlatformViewFact
 private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let container: AdaptiveGlassCapsuleContainer
   private let groupEffect: UIVisualEffectView?
-  private let stack = UIStackView()
+  private let stack = AdaptiveGlassCapsuleStackView()
   private let channel: FlutterMethodChannel
   private var buttons: [AdaptiveGlassCapsuleButton] = []
   /// What each button shows apart from its colors, prepared once.
@@ -26,6 +26,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let grouped: Bool
   /// Preserve the icon-only button's glyph layout and route fade.
   private let standalone: Bool
+  /// A standalone button uses the compact 34-point capsule inside a 44-point touch box.
+  private let small: Bool
+  private let customMenuTrigger: Bool
   /// Flutter's text direction, which orders the buttons and places each
   /// image beside its title, independently of the device language.
   private let rightToLeft: Bool
@@ -48,9 +51,13 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private var interactionEpoch = 0
   private var sequence = 0
 
+  private var minVisualSide: CGFloat { small ? 34 : 48 }
+
   init(frame: CGRect, identifier: Int64, arguments: [String: Any], messenger: FlutterBinaryMessenger, suppression: AdaptiveLiquidGlassSuppression) {
     grouped = arguments["grouped"] as? Bool ?? false
     standalone = arguments["standaloneIcon"] as? Bool ?? false
+    small = arguments["small"] as? Bool ?? false
+    customMenuTrigger = arguments["customMenuTrigger"] as? Bool ?? false
     rightToLeft = arguments["rtl"] as? Bool == true
     fontSize = CGFloat((arguments["fontSize"] as? NSNumber)?.doubleValue ?? 17)
     foregroundValue = arguments["foreground"] as? NSNumber
@@ -106,23 +113,38 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     stack.spacing = 0
     stack.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(stack)
-    let inset: CGFloat = grouped ? 4 : 0
-    NSLayoutConstraint.activate([
-      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: inset),
-      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -inset),
-      stack.topAnchor.constraint(equalTo: contentView.topAnchor),
-      stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-    ])
+    let rawItems = (arguments["items"] as? [[String: Any]] ?? []).filter { $0["id"] is String }
+    let inset: CGFloat = grouped && rawItems.count > 1 ? 4 : 0
+    if small {
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: inset),
+        stack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -inset),
+        stack.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+        stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+        stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 34),
+      ])
+      let fillWidth = stack.widthAnchor.constraint(equalTo: contentView.widthAnchor, constant: -inset * 2)
+      fillWidth.priority = standalone ? .defaultLow : .defaultHigh
+      fillWidth.isActive = true
+    } else {
+      NSLayoutConstraint.activate([
+        stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: inset),
+        stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -inset),
+        stack.topAnchor.constraint(equalTo: contentView.topAnchor),
+        stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      ])
+    }
 
     let foreground = Self.color(arguments["foreground"]) ?? .label
-    for item in arguments["items"] as? [[String: Any]] ?? [] {
+    for item in rawItems {
       guard let id = item["id"] as? String else { continue }
       let content = makeContent(item)
       let iconColorValue = item["iconColor"] as? NSNumber
-      let config = makeConfiguration(content, foreground: foreground, iconColor: Self.color(iconColorValue))
+      let (configuration, prominentForeground) = makeConfigurations(content, foreground: foreground,
+                                                                   iconColor: Self.color(iconColorValue))
       let button: AdaptiveGlassCapsuleButton
       if !grouped, arguments["menuEnabled"] is Bool {
-        let menuButton = AdaptiveGlassMenuButton(configuration: config)
+        let menuButton = AdaptiveGlassMenuButton(configuration: configuration)
         menuButton.onMenuResult = { [weak self, weak menuButton] revision, itemID in
           guard let self, let menuButton else { return }
           self.sendMenuResult(menuButton, revision: revision, itemID: itemID)
@@ -130,11 +152,13 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         menuButton.applyMenu(arguments)
         button = menuButton
       } else {
-        button = AdaptiveGlassCapsuleButton(configuration: config)
+        button = AdaptiveGlassCapsuleButton(configuration: configuration)
       }
       contents.append(content)
       iconColorValues.append(iconColorValue)
       button.semanticContentAttribute = direction
+      button.setProminentForeground(prominentForeground,
+                                    iconLoadingColor: standalone && loading ? foreground : nil)
       button.actionId = id
       button.tapEnabled = item["tapEnabled"] as? Bool ?? (item["enabled"] as? Bool ?? false)
       button.longPressEnabled = item["longPressEnabled"] as? Bool ?? false
@@ -143,8 +167,15 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       button.accessibilityIdentifier = id
       button.titleLabel?.numberOfLines = 1
       button.titleLabel?.adjustsFontSizeToFitWidth = false
+      button.minimumHitSize = small ? 44 : 0
       button.setContentCompressionResistancePriority(.required, for: .horizontal)
-      button.widthAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+      if !customMenuTrigger {
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: minVisualSide).isActive = true
+        if small && standalone {
+          button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+          button.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        }
+      }
       button.addTarget(self, action: #selector(touchDown(_:)), for: .touchDown)
       button.addTarget(self, action: #selector(pressed(_:event:)), for: .touchUpInside)
       button.onAccessibilityActivate = { [weak self, weak button] longPress in
@@ -175,10 +206,15 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       switch call.method {
       case "intrinsicSize":
         // Measure UIButton's content, never the constrained platform view.
-        let width = self.buttons.reduce(self.grouped ? CGFloat(8) : CGFloat(0)) {
-          $0 + max(48, $1.intrinsicContentSize.width)
+        let minSide = self.minVisualSide
+        let groupInset: CGFloat = self.grouped && self.buttons.count > 1 ? 8 : 0
+        let width = self.buttons.reduce(groupInset) {
+          $0 + max(minSide, $1.intrinsicContentSize.width)
         }
-        result(["width": ceil(width), "height": 48])
+        let height = self.small
+          ? max(minSide, ceil(self.buttons.first?.intrinsicContentSize.height ?? minSide))
+          : 48
+        result(["width": ceil(width), "height": height])
       case "setSuppressed":
         let state = call.arguments as? [String: Any] ?? [:]
         let epoch = state["epoch"] as? Int ?? self.interactionEpoch
@@ -209,7 +245,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private func makeContent(_ item: [String: Any]) -> AdaptiveGlassCapsuleContent {
     let title = item["title"] as? String
     let requestedIconSize = (item["iconSize"] as? NSNumber).map { CGFloat($0.doubleValue) }
-    let iconSize = requestedIconSize ?? 22
+    let iconSize = requestedIconSize ?? (small ? 18 : 22)
     var symbolConfiguration: UIImage.SymbolConfiguration?
     var image: UIImage?
     if let symbol = item["symbol"] as? String {
@@ -239,7 +275,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         // UIKit centres a symbol's typographic box, which leaves the ink of
         // a glyph such as a trash can off centre; the SwiftUI button this
         // replaces centred the ink.
-        image = Self.centringInk(of: symbolImage, in: 48, rightToLeft: rightToLeft)
+        image = Self.centringInk(of: symbolImage, in: minVisualSide, rightToLeft: rightToLeft)
           .withRenderingMode(.alwaysTemplate)
       }
     } else if standalone, let png = item["png"] as? FlutterStandardTypedData,
@@ -266,29 +302,68 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       menuIndicator: item["menuIndicator"] as? Bool == true)
   }
 
-  /// A button's configuration for [content] in the given colors.
-  private func makeConfiguration(_ content: AdaptiveGlassCapsuleContent, foreground: UIColor,
-                                 iconColor: UIColor?) -> UIButton.Configuration {
-    var config: UIButton.Configuration
+  private func makeConfigurations(_ content: AdaptiveGlassCapsuleContent, foreground: UIColor,
+                                  iconColor: UIColor?) -> (UIButton.Configuration, UIButton.Configuration?) {
+    if customMenuTrigger {
+      var config = UIButton.Configuration.plain()
+      config.background.backgroundColor = .clear
+      config.background.backgroundColorTransformer = UIConfigurationColorTransformer { _ in .clear }
+      config.baseForegroundColor = .clear
+      config.contentInsets = .zero
+      return (config, nil)
+    }
+    var config = UIButton.Configuration.plain()
+    config.background.backgroundColor = .clear
+    var prominentForeground: UIButton.Configuration?
     if !grouped, #available(iOS 26.0, *) {
       config = prominent ? .prominentGlass() : .glass()
+      config.buttonSize = small ? .medium : .large
       config.baseBackgroundColor = Self.color(tintValue)
-      config.showsActivityIndicator = loading
-    } else {
-      config = .plain()
-      config.background.backgroundColor = .clear
+      config.showsActivityIndicator = loading && !prominent
+      if prominent {
+        // UIKit's glass vibrancy can recolor the foreground even after the
+        // configuration resolves its colors. Keep the native button for the
+        // glass, layout, and interaction, and draw the same content above it.
+        var plain = UIButton.Configuration.plain()
+        plain.buttonSize = small ? .medium : .large
+        plain.background.backgroundColor = .clear
+        plain.showsActivityIndicator = loading && !standalone
+        prominentForeground = makeConfiguration(content, in: plain, foreground: foreground,
+                                                iconColor: iconColor, fixedForeground: true)
+      }
     }
+    let usesOverlay = prominentForeground != nil
+    let button = makeConfiguration(content, in: config, foreground: usesOverlay ? .clear : foreground,
+                                   iconColor: usesOverlay ? nil : iconColor, fixedForeground: usesOverlay)
+    return (button, prominentForeground)
+  }
+
+  /// The same title and image metrics are used for both configurations.
+  private func makeConfiguration(_ content: AdaptiveGlassCapsuleContent, in configuration: UIButton.Configuration,
+                                 foreground: UIColor, iconColor: UIColor?,
+                                 fixedForeground: Bool) -> UIButton.Configuration {
+    var config = configuration
     config.baseForegroundColor = foreground
-    config.imagePadding = 8
+    if fixedForeground {
+      config.imageColorTransformer = UIConfigurationColorTransformer { _ in iconColor ?? foreground }
+      let foregroundTransformer = UIConfigurationColorTransformer { _ in foreground }
+      config.activityIndicatorColorTransformer = foregroundTransformer
+      config.indicatorColorTransformer = foregroundTransformer
+    }
+    config.imagePadding = small ? 6 : 8
     config.imagePlacement = .leading
     // A capsule narrower than its title ends it with an ellipsis instead of
     // cutting glyphs; the accessibility label keeps the whole text.
     config.titleLineBreakMode = .byTruncatingTail
     config.contentInsets = content.title == nil
-      ? .zero : NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16)
+      ? .zero
+      : (small
+          ? NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
+          : NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     if let title = content.title {
       var attributes = AttributeContainer()
       attributes.font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+      if fixedForeground { attributes.foregroundColor = foreground }
       var text = AttributedString(title, attributes: attributes)
       if let detail = content.detail {
         // A quieter run on the same line, such as a state or current choice.
@@ -300,7 +375,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       config.attributedTitle = text
     }
     if let symbolConfiguration = content.symbolConfiguration {
-      let image = content.image
+      let image = fixedForeground ? content.image?.withRenderingMode(.alwaysTemplate) : content.image
       config.preferredSymbolConfigurationForImage = symbolConfiguration
       config.image = iconColor.flatMap { image?.withTintColor($0, renderingMode: .alwaysOriginal) } ?? image
     } else if let drawn = content.image {
@@ -338,9 +413,11 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       let iconColorValue = item["iconColor"] as? NSNumber
       guard configurationChanged || iconColorValue != iconColorValues[index] else { continue }
       iconColorValues[index] = iconColorValue
-      let config = makeConfiguration(contents[index], foreground: foreground,
-                                     iconColor: Self.color(iconColorValue))
-      button.configuration = config
+      let (configuration, prominentForeground) = makeConfigurations(contents[index], foreground: foreground,
+                                                                   iconColor: Self.color(iconColorValue))
+      button.configuration = configuration
+      button.setProminentForeground(prominentForeground,
+                                    iconLoadingColor: standalone && loading ? foreground : nil)
     }
     updateVisibility()
   }
@@ -416,7 +493,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     for button in buttons {
       let enabled = (button as? AdaptiveGlassMenuButton)?.canOpenMenu
         ?? (button.tapEnabled || button.longPressEnabled)
-      button.isEnabled = canInteract && !loading && enabled
+      button.isEnabled = canInteract && (button.isProminentLoading || (!loading && enabled))
       button.longPressRecognizer?.isEnabled = canInteract && !loading && button.longPressEnabled
     }
   }
@@ -560,6 +637,17 @@ private final class AdaptiveGlassCapsuleContainer: UIView {
   }
 }
 
+/// Forwards hit-testing into arranged buttons whose minimum hit target extends
+/// beyond a compact 34-point capsule's visual bounds.
+private final class AdaptiveGlassCapsuleStackView: UIStackView {
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    if super.point(inside: point, with: event) { return true }
+    return arrangedSubviews.contains {
+      !$0.isHidden && $0.isUserInteractionEnabled && $0.point(inside: convert(point, to: $0), with: event)
+    }
+  }
+}
+
 private class AdaptiveGlassCapsuleButton: UIButton {
   var actionId = ""
   var tapEnabled = false
@@ -568,6 +656,110 @@ private class AdaptiveGlassCapsuleButton: UIButton {
   var pressCancelled = false
   var longPressRecognizer: UILongPressGestureRecognizer?
   var onAccessibilityActivate: ((Bool) -> Bool)?
+  /// Minimum touch target dimension (44 points for compact buttons).
+  var minimumHitSize: CGFloat = 0
+  private var prominentForeground: UIButton?
+  private var prominentIconIndicator: UIActivityIndicatorView?
+  // A loading button keeps its prominent material, while input and
+  // accessibility still treat it as disabled.
+  var isProminentLoading: Bool {
+    prominentIconIndicator != nil || prominentForeground?.configuration?.showsActivityIndicator == true
+  }
+
+  func setProminentForeground(_ configuration: UIButton.Configuration?, iconLoadingColor: UIColor?) {
+    guard let configuration else {
+      setProminentIconIndicator(color: nil)
+      guard let prominentForeground else { return }
+      prominentForeground.removeFromSuperview()
+      self.prominentForeground = nil
+      titleLabel?.alpha = 1
+      imageView?.alpha = 1
+      invalidateIntrinsicContentSize()
+      return
+    }
+    if let prominentForeground {
+      prominentForeground.configuration = configuration
+    } else {
+      let foreground = UIButton(configuration: configuration)
+      foreground.frame = bounds
+      foreground.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      foreground.semanticContentAttribute = semanticContentAttribute
+      foreground.isUserInteractionEnabled = false
+      foreground.isAccessibilityElement = false
+      foreground.accessibilityElementsHidden = true
+      foreground.titleLabel?.numberOfLines = 1
+      foreground.titleLabel?.adjustsFontSizeToFitWidth = false
+      addSubview(foreground)
+      prominentForeground = foreground
+    }
+    prominentForeground?.isHidden = iconLoadingColor != nil
+    setProminentIconIndicator(color: iconLoadingColor)
+    invalidateIntrinsicContentSize()
+    setNeedsLayout()
+  }
+
+  private func setProminentIconIndicator(color: UIColor?) {
+    guard let color else {
+      prominentIconIndicator?.removeFromSuperview()
+      prominentIconIndicator = nil
+      return
+    }
+    if let prominentIconIndicator {
+      prominentIconIndicator.color = color
+      return
+    }
+    // A titleless configuration can stretch its replacement image to the
+    // entire icon slot. Center the system indicator at its intrinsic size.
+    let indicator = UIActivityIndicatorView(style: .medium)
+    indicator.color = color
+    indicator.isUserInteractionEnabled = false
+    indicator.isAccessibilityElement = false
+    indicator.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(indicator)
+    NSLayoutConstraint.activate([
+      indicator.centerXAnchor.constraint(equalTo: centerXAnchor),
+      indicator.centerYAnchor.constraint(equalTo: centerYAnchor),
+    ])
+    indicator.startAnimating()
+    prominentIconIndicator = indicator
+  }
+
+  override var intrinsicContentSize: CGSize {
+    // Titled loading buttons measure the overlay. Icon buttons retain the
+    // glass button's normal size, which is independent of the indicator.
+    if let prominentForeground, prominentForeground.configuration?.showsActivityIndicator == true {
+      return prominentForeground.intrinsicContentSize
+    }
+    return super.intrinsicContentSize
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if let prominentForeground {
+      // Keep the native content in its layout to preserve intrinsic size.
+      titleLabel?.alpha = 0
+      imageView?.alpha = 0
+      bringSubviewToFront(prominentForeground)
+      if let prominentIconIndicator { bringSubviewToFront(prominentIconIndicator) }
+    }
+  }
+
+  override var accessibilityTraits: UIAccessibilityTraits {
+    get { isProminentLoading ? super.accessibilityTraits.union(.notEnabled) : super.accessibilityTraits }
+    set { super.accessibilityTraits = newValue }
+  }
+
+  override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+    !isProminentLoading && super.beginTracking(touch, with: event)
+  }
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    guard minimumHitSize > 0 else { return super.point(inside: point, with: event) }
+    let dx = max(0, (minimumHitSize - bounds.width) / 2)
+    let dy = max(0, (minimumHitSize - bounds.height) / 2)
+    return bounds.insetBy(dx: -dx, dy: -dy).contains(point)
+  }
+
   override func accessibilityActivate() -> Bool {
     onAccessibilityActivate?(!tapEnabled && longPressEnabled) ?? false
   }

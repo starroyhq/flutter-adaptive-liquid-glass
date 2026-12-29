@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -73,15 +74,29 @@ class NativeCapsule extends StatefulWidget {
     required this.items,
     this.grouped = false,
     this.prominent = false,
+    this.foregroundColor,
     this.loading = false,
     this.standaloneIcon = false,
+    this.small = false,
+    this.expand = false,
     this.menu,
+    this.menuTriggerChild,
   }) : assert(!standaloneIcon || (!grouped && items.length == 1)),
        assert(!loading || (!grouped && items.length == 1)),
+       assert(!small || !grouped),
+       assert(
+         !expand || (!grouped && !standaloneIcon && menuTriggerChild == null),
+       ),
+       assert(menuTriggerChild == null || (menu != null && !standaloneIcon)),
        assert(menu == null || (!grouped && items.length == 1 && !loading));
   final List<NativeCapsuleItem> items;
   final bool grouped, prominent, loading;
+  final bool small, expand;
+  final Color? foregroundColor;
   final NativeCapsuleMenu? menu;
+
+  /// Flutter-painted content under a plain native menu button.
+  final Widget? menuTriggerChild;
 
   /// A single icon-only button, with or without a long press, drawn as the
   /// standalone glass icon button: a semibold symbol, or a glyph bitmap
@@ -112,9 +127,12 @@ class _NativeCapsuleState extends State<NativeCapsule>
   /// The view generation whose channel is [_channel].
   int _channelGeneration = -1;
 
-  int get _iconSignature => Object.hashAll(
-    widget.items.map(
-      (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+  int get _iconSignature => Object.hash(
+    widget.small,
+    Object.hashAll(
+      widget.items.map(
+        (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+      ),
     ),
   );
 
@@ -169,9 +187,12 @@ class _NativeCapsuleState extends State<NativeCapsule>
   @override
   void didUpdateWidget(covariant NativeCapsule oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final old = Object.hashAll(
-      oldWidget.items.map(
-        (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+    final old = Object.hash(
+      oldWidget.small,
+      Object.hashAll(
+        oldWidget.items.map(
+          (item) => Object.hash(item.icon, item.sfSymbol, item.iconSize),
+        ),
       ),
     );
     // A standalone bitmap is a padded square, a capsule bitmap the glyph's own
@@ -205,7 +226,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
           style: TextStyle(
             fontFamily: icon.fontFamily,
             package: icon.fontPackage,
-            fontSize: item.iconSize ?? 22,
+            fontSize: item.iconSize ?? (widget.small ? 18 : 22),
             color: Colors.white,
           ),
         ),
@@ -339,7 +360,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
   Widget _buildCapsule(BuildContext context) {
     _syncInteraction();
     final theme = Theme.of(context),
-        fontSize = MediaQuery.textScalerOf(context).scale(17);
+        fontSize = MediaQuery.textScalerOf(
+          context,
+        ).scale(widget.small ? 15 : 17);
     final colors = theme.colorScheme;
     final glassColors = LiquidGlassTheme.of(context).colors;
     // UIKit lays out the actions, and each icon beside its title, in this
@@ -357,12 +380,15 @@ class _NativeCapsuleState extends State<NativeCapsule>
       'rtl': rtl,
       'grouped': widget.grouped,
       'standaloneIcon': widget.standaloneIcon,
+      'small': widget.small,
+      'customMenuTrigger': widget.menuTriggerChild != null,
       'prominent': widget.prominent,
       'loading': widget.loading,
       'foreground':
-          (widget.prominent
-                  ? glassColors.onAccent ?? colors.onPrimary
-                  : glassColors.foreground ?? colors.onSurface)
+          (widget.foregroundColor ??
+                  (widget.prominent
+                      ? glassColors.onAccent ?? colors.onPrimary
+                      : glassColors.foreground ?? colors.onSurface))
               .toARGB32(),
       'tint': widget.prominent
           ? (glassColors.accent ?? colors.primary).toARGB32()
@@ -438,7 +464,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
       fontSize,
       widget.grouped,
       widget.standaloneIcon,
+      widget.small,
       menu != null,
+      widget.menuTriggerChild != null,
       Object.hashAll(
         widget.items.map(
           (item) => Object.hash(
@@ -476,59 +504,88 @@ class _NativeCapsuleState extends State<NativeCapsule>
       if (_channelGeneration == _viewGeneration) _sendUpdate();
     }
     final generation = _viewGeneration;
-    var estimate = widget.grouped ? 8.0 : 0.0;
-    var height = NativeButtonLayout.height;
+    var estimate = widget.grouped && widget.items.length > 1 ? 8.0 : 0.0;
+    var height = widget.small
+        ? NativeButtonLayout.smallHeight
+        : NativeButtonLayout.height;
     for (final item in widget.items) {
       final layout = NativeButtonLayout.measure(
         label: item.title,
         detail: item.detail,
         hasIcon: widget.loading || item.icon != null || item.sfSymbol != null,
         usesSfSymbol: !widget.loading && item.sfSymbol != null,
-        iconSize: widget.loading ? 20 : item.iconSize,
+        iconSize: widget.loading ? (widget.small ? 16 : 20) : item.iconSize,
         menuIndicator: item.menuIndicator,
         textScaler: MediaQuery.textScalerOf(context),
         direction: Directionality.of(context),
+        small: widget.small,
       );
       estimate += layout.width;
       if (!widget.grouped && layout.contentHeight > height) {
         height = layout.contentHeight;
       }
     }
-    final width = _measuredWidth != null && _measuredWidth! > estimate
+    final intrinsicWidth = _measuredWidth != null && _measuredWidth! > estimate
         ? _measuredWidth!
         : estimate;
+    final boxWidth = widget.small
+        ? math.max(NativeButtonLayout.minimumHit, intrinsicWidth)
+        : intrinsicWidth;
+    final boxHeight = widget.small
+        ? math.max(NativeButtonLayout.minimumHit, height)
+        : height;
     if (widget.standaloneIcon && !_iconsReady) {
       final item = widget.items.single;
       // Reserve the button's space until its bitmap is drawn.
       if (item.sfSymbol == null && item.icon != null) {
-        return SizedBox(width: width, height: height);
+        return SizedBox(width: boxWidth, height: boxHeight);
       }
     }
-    return SizedBox(
-      width: width,
-      height: height,
-      child: NativeVisibility(
-        child: UiKitView(
-          key: ValueKey(signature),
-          viewType: 'flutter_adaptive_liquid_glass/capsule',
-          creationParams: params,
-          creationParamsCodec: const StandardMessageCodec(),
-          onPlatformViewCreated: (id) => _created(id, signature, generation),
-          gestureRecognizers: {
-            if (menu != null) ...[
-              // Give UIKit the initial touch for its press-and-drag gesture.
-              if (menu.enabled)
-                Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
-            ] else ...[
-              Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-              if (widget.items.any((item) => item.onLongPress != null))
-                Factory<LongPressGestureRecognizer>(
-                  () => LongPressGestureRecognizer(),
-                ),
-            ],
-          },
-        ),
+    final view = NativeVisibility(
+      child: UiKitView(
+        key: ValueKey(signature),
+        viewType: 'flutter_adaptive_liquid_glass/capsule',
+        creationParams: params,
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: (id) => _created(id, signature, generation),
+        gestureRecognizers: {
+          if (menu != null) ...[
+            // Give UIKit the initial touch for its press-and-drag gesture.
+            if (menu.enabled)
+              Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+          ] else ...[
+            Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+            if (widget.items.any((item) => item.onLongPress != null))
+              Factory<LongPressGestureRecognizer>(
+                () => LongPressGestureRecognizer(),
+              ),
+          ],
+        },
       ),
+    );
+    final customTrigger = widget.menuTriggerChild;
+    if (customTrigger == null) {
+      if (widget.expand) {
+        return LayoutBuilder(
+          builder: (context, constraints) => SizedBox(
+            width: constraints.hasBoundedWidth
+                ? constraints.maxWidth
+                : boxWidth,
+            height: boxHeight,
+            child: view,
+          ),
+        );
+      }
+      return SizedBox(width: boxWidth, height: boxHeight, child: view);
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        ExcludeFocus(
+          child: IgnorePointer(child: ExcludeSemantics(child: customTrigger)),
+        ),
+        Positioned.fill(child: view),
+      ],
     );
   }
 }

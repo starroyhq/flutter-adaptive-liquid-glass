@@ -65,10 +65,11 @@ class LiquidGlassButtonGroup extends StatelessWidget {
         ),
       );
     }
+    final single = actions.length == 1;
     return LiquidGlassSurface(
       radius: 24,
       style: LiquidGlassSurfaceStyle.control,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: EdgeInsets.symmetric(horizontal: single ? 0 : 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -118,8 +119,12 @@ class LiquidGlassButtonGroup extends StatelessWidget {
                             ? .48
                             : 1,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                          padding: EdgeInsets.symmetric(
+                            horizontal:
+                                single &&
+                                    (action.icon == null || action.showLabel)
+                                ? 16
+                                : 12,
                             vertical: 10,
                           ),
                           child: action.icon == null

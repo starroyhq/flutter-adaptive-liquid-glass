@@ -1,3 +1,4 @@
+import CoreGraphics
 import XCTest
 
 final class NativeAccessibilityUITests: XCTestCase {
@@ -147,8 +148,8 @@ final class NativeAccessibilityUITests: XCTestCase {
     app.buttons["Restore custom color label"].tap()
     XCTAssertTrue(app.buttons["Sample color"].waitForExistence(timeout: 10))
     app.buttons["Sample color"].tap()
-    _ = try waitForPalette(title: "Sample palette")
-    closePalette(palette)
+    let restoredPalette = try waitForPalette(title: "Sample palette")
+    closePalette(restoredPalette)
     expectText("Color calls: 0")
   }
 
@@ -345,11 +346,14 @@ final class NativeAccessibilityUITests: XCTestCase {
 
     // The covered catalog tab bar takes taps again once the probe has left.
     app.buttons["Back"].tap()
-    XCTAssertTrue(waitForStableFrame(searchTab))
-    XCTAssertTrue(waitUntilHittable(searchTab))
-    let controlsTab = app.buttons["Controls"]
-    XCTAssertTrue(waitUntilHittable(controlsTab))
-    tapSelection(controlsTab, from: openProbe, to: "Surface and buttons")
+    XCTAssertTrue(add.waitForNonExistence(timeout: 10), "The native controls probe must leave")
+    XCTAssertTrue(openProbe.waitForExistence(timeout: 10), "The catalog Search page must return")
+    // A route transition can return an empty accessibility snapshot. Check
+    // the restored page before asking XCTest for the tab's activation point.
+    XCTAssertTrue(searchTab.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  "The restored Search tab must take taps")
+    app.buttons["Controls"].tap()
+    expectText("Surface and buttons")
     XCTAssertTrue(openProbe.waitForNonExistence(timeout: 10))
     revealCatalogSearchEntry("Open native controls probe")
   }
@@ -457,6 +461,153 @@ final class NativeAccessibilityUITests: XCTestCase {
     }
   }
 
+  func testProminentGlassForegroundContrast() throws {
+    openCatalogSearchEntry("Open prominent contrast probe")
+    expectText("Contrast renderer: native")
+
+    let title = app.buttons["contrast-title"]
+    let symbol = app.buttons["contrast-symbol"]
+    let bitmap = app.buttons["contrast-bitmap"]
+    let highlighted = app.buttons["contrast-highlighted"]
+    let loading = app.buttons["contrast-loading"]
+    let disabled = app.buttons["contrast-disabled"]
+    let custom = app.buttons["contrast-custom"]
+    let contrastButtons = [title, symbol, bitmap, highlighted, custom]
+    let spinnerButtons = [loading] + [16, 22, 30].map { app.buttons["contrast-loading-\($0)"] }
+    var samples: [
+      (image: CGImage, frames: [(name: String, frame: CGRect)],
+       spinners: [(name: String, frame: CGRect)], lightFill: Bool)
+    ] = []
+
+    for lightFill in [true, false] {
+      expectText(lightFill ? "Light fill #F5F5F7 · Dark theme" : "Dark fill #26376A · Light theme")
+      expectTappable(["title": title, "SF Symbol": symbol, "bitmap": bitmap,
+                      "highlighted": highlighted, "explicit foreground": custom])
+      for button in [loading, disabled] {
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertFalse(button.isEnabled)
+        tapCenter(of: button)
+      }
+      let iconFrame = symbol.frame
+      for spinner in spinnerButtons {
+        XCTAssertTrue(spinner.waitForExistence(timeout: 10))
+        XCTAssertFalse(spinner.isEnabled)
+        XCTAssertEqual(spinner.frame.width, iconFrame.width, accuracy: 0.5)
+        XCTAssertEqual(spinner.frame.height, iconFrame.height, accuracy: 0.5)
+      }
+      expectText("Button presses: 0")
+
+      app.buttons["Highlight sample"].tap()
+      expectText("Press state: highlighted")
+      let screenshot = XCUIScreen.main.screenshot()
+      let attachment = XCTAttachment(screenshot: screenshot)
+      attachment.name = lightFill ? "prominent-contrast-light-fill" : "prominent-contrast-dark-fill"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+
+      samples.append((
+        image: try XCTUnwrap(screenshot.image.cgImage),
+        frames: contrastButtons.map { (name: $0.identifier, frame: $0.frame) },
+        spinners: spinnerButtons.map { (name: $0.identifier, frame: $0.frame) },
+        lightFill: lightFill
+      ))
+      if lightFill {
+        app.buttons["Switch background"].tap()
+        expectText("Press state: normal")
+      }
+    }
+    title.tap()
+    expectText("Button presses: 1")
+    app.buttons["Use Flutter fallback"].tap()
+    expectText("Contrast renderer: fallback")
+    attachScreen("prominent-spinner-fallback-dark-fill")
+    app.buttons["Switch background"].tap()
+    expectText("Light fill #F5F5F7 · Dark theme")
+    attachScreen("prominent-spinner-fallback-light-fill")
+    // Keep both artifacts even when a contrast assertion stops the test.
+    for sample in samples {
+      for button in sample.frames {
+        try assertProminentContrast(in: sample.image, frame: button.frame,
+                                    name: button.name, lightFill: sample.lightFill)
+      }
+      for spinner in sample.spinners {
+        try assertCompactSpinner(in: sample.image, frame: spinner.frame,
+                                 name: spinner.name, lightFill: sample.lightFill)
+      }
+    }
+  }
+
+  /// Checks broad luminance bands inside the button; the exact pixels depend
+  /// on the system's glass treatment, antialiasing, and display scale.
+  private func assertProminentContrast(in image: CGImage, frame: CGRect,
+                                       name: String, lightFill: Bool) throws {
+    let inner = frame.insetBy(dx: frame.width * 0.22, dy: frame.height * 0.22)
+    let sample = try luminance(in: image, frame: inner, name: name)
+    let foreground = sample.values.filter { lightFill ? $0 <= 80 : $0 >= 185 }.count
+    let background = sample.values.filter { lightFill ? $0 >= 175 : $0 <= 130 }.count
+    XCTAssertGreaterThan(foreground, sample.values.count / 100,
+                         "\(name) foreground must contrast with its fill")
+    XCTAssertGreaterThan(background, sample.values.count / 4,
+                         "\(name) must render the expected prominent fill")
+  }
+
+  private func assertCompactSpinner(in image: CGImage, frame: CGRect, name: String,
+                                    lightFill: Bool) throws {
+    let sample = try luminance(in: image, frame: frame, name: name)
+    var spinnerPixels = 0
+    var outerPixels = 0
+    var outerInk = 0
+    for y in 0..<sample.height {
+      for x in 0..<sample.width {
+        let dx = (Double(x) + 0.5) / Double(sample.width) - 0.5
+        let dy = (Double(y) + 0.5) / Double(sample.height) - 0.5
+        let radiusSquared = dx * dx + dy * dy
+        let value = sample.values[y * sample.width + x]
+        let ink = lightFill ? value <= 120 : value >= 150
+        if radiusSquared <= 0.28 * 0.28 && ink { spinnerPixels += 1 }
+        // Read only the fill between the compact spinner and the glass rim.
+        // Both brightest and dimmest spokes move, so ignore exact pixel shapes.
+        if radiusSquared >= 0.30 * 0.30 && radiusSquared <= 0.41 * 0.41 {
+          outerPixels += 1
+          if ink { outerInk += 1 }
+        }
+      }
+    }
+    XCTAssertGreaterThan(spinnerPixels, sample.values.count / 400,
+                         "\(name) must draw a centered loading indicator")
+    XCTAssertLessThan(outerInk * 100, outerPixels * 3,
+                      "\(name) must leave clear space around the loading indicator")
+  }
+
+  private func luminance(in image: CGImage, frame: CGRect, name: String)
+    throws -> (width: Int, height: Int, values: [Int]) {
+    let viewport = app.frame
+    let scaleX = CGFloat(image.width) / viewport.width
+    let scaleY = CGFloat(image.height) / viewport.height
+    let area = CGRect(x: (frame.minX - viewport.minX) * scaleX,
+                      y: (frame.minY - viewport.minY) * scaleY,
+                      width: frame.width * scaleX, height: frame.height * scaleY)
+    let crop = try XCTUnwrap(image.cropping(to: area.integral), name)
+    let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    let count = crop.width * crop.height
+    var pixels = [UInt8](repeating: 0, count: count * 4)
+    try pixels.withUnsafeMutableBytes { buffer in
+      let context = try XCTUnwrap(CGContext(
+        data: buffer.baseAddress, width: crop.width, height: crop.height,
+        bitsPerComponent: 8, bytesPerRow: crop.width * 4, space: colorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+      ))
+      context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+    }
+    let values = stride(from: 0, to: pixels.count, by: 4).map { offset in
+      let red = Int(pixels[offset])
+      let green = Int(pixels[offset + 1])
+      let blue = Int(pixels[offset + 2])
+      return (54 * red + 183 * green + 19 * blue) / 256
+    }
+    return (crop.width, crop.height, values)
+  }
+
   func testDefaultGlassMenuSelectionAndCancellation() throws {
     openCatalogSearchEntry("Open native menu probe")
     let trigger = app.buttons["native-menu-probe"]
@@ -516,6 +667,47 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectText("Last selection: favorite")
     expectText("Menu selections: 1")
     expectText("Menu cancellations: 1")
+  }
+
+  func testCustomAndImperativeNativeMenus() throws {
+    openCatalogSearchEntry("Open native menu probe")
+    let custom = app.buttons["native-menu-custom-trigger"]
+    let quiet = app.descendants(matching: .any).matching(identifier: "Quiet mode").firstMatch
+    let reset = app.buttons["Reset modes"]
+    let remove = app.buttons["Remove modes"]
+    XCTAssertTrue(waitUntilHittable(custom))
+    custom.tap()
+    XCTAssertTrue(waitUntilHittable(quiet))
+    XCTAssertTrue(reset.exists)
+    XCTAssertFalse(reset.isEnabled)
+    XCTAssertTrue(remove.exists)
+    XCTAssertTrue(remove.isEnabled)
+    attachScreen("custom-trigger-uimenu")
+    quiet.tap()
+    expectText("Last selection: quiet")
+    XCTAssertTrue(quiet.waitForNonExistence(timeout: 10))
+
+    let editor = app.textFields["Menu editor"]
+    XCTAssertTrue(waitUntilHittable(editor))
+    editor.tap()
+    // A clean simulator may display the first-use keyboard tutorial.
+    let keyboardTutorial = app.buttons["Continue"].firstMatch
+    if waitUntilHittable(keyboardTutorial, timeout: 3) { keyboardTutorial.tap() }
+    expectText("Editor focus: true")
+    let openMenu = app.buttons["Editor modes"]
+    XCTAssertTrue(waitUntilHittable(openMenu))
+    openMenu.tap()
+    XCTAssertTrue(waitUntilHittable(quiet))
+    XCTAssertTrue(reset.exists)
+    XCTAssertFalse(reset.isEnabled)
+    XCTAssertTrue(remove.exists)
+    XCTAssertTrue(remove.isEnabled)
+    attachScreen("imperative-uimenu-with-editor-focused")
+    quiet.tap()
+    expectText("Editor selection: quiet")
+    expectText("Editor focus: true")
+    editor.typeText("Still focused")
+    XCTAssertEqual(editor.value as? String, "Still focused")
   }
 
   func testNativeNavigationGroupsMenusAndBadges() throws {
@@ -995,13 +1187,19 @@ final class NativeAccessibilityUITests: XCTestCase {
     return palette
   }
 
-  private func closePalette(_ palette: XCUIElement) {
+  private func closePalette(_ palette: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
     let close = palette.buttons.matching(
       NSPredicate(format: "label IN %@", ["close", "Close", "Done", "关闭", "關閉"])
     ).firstMatch
-    XCTAssertTrue(close.waitForExistence(timeout: 10))
-    close.tap()
-    XCTAssertTrue(palette.waitForNonExistence(timeout: 10))
+    XCTAssertTrue(close.waitForExistence(timeout: 10), file: file, line: line)
+    // Match Close in the active remote picker, then send a physical tap
+    // once XCTest reports that the button can receive it.
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  "The system palette close button must take taps", file: file, line: line)
+    tapCenter(of: close)
+    let dismissed = palette.waitForNonExistence(timeout: 10)
+    if !dismissed { attachHierarchy("System color palette after tapping Close") }
+    XCTAssertTrue(dismissed, "The system palette must dismiss after one tap", file: file, line: line)
   }
 
   private func expectText(_ text: String, file: StaticString = #filePath, line: UInt = #line) {

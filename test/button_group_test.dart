@@ -61,18 +61,24 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: LiquidGlassButtonGroup(
-              actions: [
-                LiquidGlassAction(
-                  id: 'one',
-                  label: 'Attach files',
-                  icon: Icons.attach_file,
-                  onPressed: () => presses++,
-                ),
-              ],
+            body: Center(
+              child: LiquidGlassButtonGroup(
+                actions: [
+                  LiquidGlassAction(
+                    id: 'one',
+                    label: 'Attach files',
+                    icon: Icons.attach_file,
+                    onPressed: () => presses++,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+      );
+      expect(
+        tester.getSize(find.byType(LiquidGlassButtonGroup)),
+        const Size(48, 48),
       );
       final node = tester.getSemantics(
         find.bySemanticsLabel('Attach files').first,

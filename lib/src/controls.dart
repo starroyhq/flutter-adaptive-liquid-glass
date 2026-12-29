@@ -10,6 +10,13 @@ import 'native_capsule.dart';
 import 'native_fallback_report.dart';
 import 'native_segmented_control.dart';
 
+/// The size of a [LiquidGlassButton].
+///
+/// A [regular] button is 48 points tall at the default text size. A [small]
+/// button uses a compact 34-point capsule at the default text size while
+/// keeping a 44-point touch target, and both grow with Dynamic Type.
+enum LiquidGlassButtonSize { regular, small }
+
 class LiquidGlassButton extends StatelessWidget {
   /// An icon-only button with a required accessibility label.
   const LiquidGlassButton.icon({
@@ -21,13 +28,16 @@ class LiquidGlassButton extends StatelessWidget {
     this.onLongPress,
     this.longPressSemanticLabel,
     this.prominent = false,
+    this.foregroundColor,
     this.loading = false,
     this.id,
+    this.size = LiquidGlassButtonSize.regular,
   }) : label = null,
        detail = null,
        iconColor = null,
        iconSize = null,
-       menuIndicator = false;
+       menuIndicator = false,
+       expand = false;
 
   const LiquidGlassButton({
     super.key,
@@ -39,12 +49,15 @@ class LiquidGlassButton extends StatelessWidget {
     this.onLongPress,
     this.longPressSemanticLabel,
     this.prominent = false,
+    this.foregroundColor,
     this.loading = false,
     this.id,
     this.detail,
     this.iconColor,
     this.iconSize,
     this.menuIndicator = false,
+    this.expand = false,
+    this.size = LiquidGlassButtonSize.regular,
   }) : assert(label != null || icon != null),
        assert(detail == null || label != null, 'A detail follows a label.'),
        assert(iconSize == null || iconSize > 0),
@@ -64,6 +77,13 @@ class LiquidGlassButton extends StatelessWidget {
   /// Fills the button with the accent color. A disabled button is drawn without
   /// the fill, like any other disabled button, until it can be pressed.
   final bool prominent;
+
+  /// Text, inherited icon tint, and loading indicator color on the prominent
+  /// fill. Defaults to [LiquidGlassColors.onAccent] or [ColorScheme.onPrimary].
+  /// A disabled button gives up its fill and uses the ordinary foreground.
+  /// An explicit [iconColor] still takes precedence for the icon.
+  final Color? foregroundColor;
+
   final bool loading;
 
   /// Names the button to UI tests and accessibility tooling: it becomes the
@@ -87,6 +107,12 @@ class LiquidGlassButton extends StatelessWidget {
   /// that opens a menu or a picker.
   final bool menuIndicator;
 
+  /// Expands the button horizontally to fill a bounded width while keeping its
+  /// label and icon centred, for primary calls to action in cards and sheets.
+  final bool expand;
+
+  final LiquidGlassButtonSize size;
+
   String? get _accessibleLabel =>
       semanticLabel ?? (detail == null ? label : '$label, $detail');
 
@@ -102,18 +128,22 @@ class LiquidGlassButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final glassColors = LiquidGlassTheme.of(context).colors;
     final textColor = emphasized
-        ? glassColors.onAccent ?? colors.onPrimary
+        ? foregroundColor ?? glassColors.onAccent ?? colors.onPrimary
         : glassColors.foreground ?? colors.onSurface;
     final accent = glassColors.accent ?? colors.primary;
+    final isSmall = size == LiquidGlassButtonSize.small;
     final nativeMode =
         LiquidGlassTheme.modeOf(context) == LiquidGlassMode.native;
     if (nativeMode) {
       return NativeCoverFallback(
         fallback: (_) => this,
         child: NativeCapsule(
-          standaloneIcon: label == null,
+          standaloneIcon: label == null && !expand,
           prominent: emphasized,
+          foregroundColor: textColor,
           loading: loading,
+          small: isSmall,
+          expand: expand,
           items: [
             NativeCapsuleItem(
               id: id ?? 'button',
@@ -138,13 +168,13 @@ class LiquidGlassButton extends StatelessWidget {
       children: [
         if (loading)
           SizedBox.square(
-            dimension: 18,
+            dimension: isSmall ? 16 : 18,
             child: CircularProgressIndicator(strokeWidth: 2, color: textColor),
           )
         else if (icon != null)
-          Icon(icon, size: iconSize ?? 22, color: iconColor),
+          Icon(icon, size: iconSize ?? (isSmall ? 18 : 22), color: iconColor),
         if ((icon != null || loading) && label != null)
-          const SizedBox(width: 8),
+          SizedBox(width: isSmall ? 6 : 8),
         if (label != null)
           Flexible(child: Text(label!, textAlign: TextAlign.center)),
         if (detail != null) ...[
@@ -161,33 +191,40 @@ class LiquidGlassButton extends StatelessWidget {
         ],
         if (menuIndicator) ...[
           const SizedBox(width: 4),
-          const Icon(Icons.unfold_more, size: 18),
+          Icon(Icons.unfold_more, size: isSmall ? 16 : 18),
         ],
       ],
     );
+    final radius = isSmall ? 20.0 : 24.0;
     final button = Material(
       color: emphasized ? accent : Colors.transparent,
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(radius),
       child: FallbackPressable(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(radius),
         onTap: callback,
         onLongPress: longCallback,
         longPressSemanticLabel: longPressSemanticLabel,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+          // A small button still keeps a 44-point touch target.
+          constraints: isSmall
+              ? const BoxConstraints(minHeight: 44, minWidth: 44)
+              : const BoxConstraints(minHeight: 48, minWidth: 48),
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: label == null ? 12 : 18,
-              vertical: 10,
+              horizontal: label == null
+                  ? (isSmall ? 10 : 12)
+                  : (isSmall ? 14 : 18),
+              vertical: isSmall ? 6 : 10,
             ),
             child: Center(
-              widthFactor: 1,
+              widthFactor: expand ? null : 1,
               heightFactor: 1,
               child: IconTheme.merge(
                 data: IconThemeData(color: textColor),
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
                     color: textColor,
+                    fontSize: isSmall ? 15 : null,
                     fontWeight: FontWeight.w600,
                   ),
                   child: content,
@@ -208,7 +245,7 @@ class LiquidGlassButton extends StatelessWidget {
         child: emphasized
             ? button
             : LiquidGlassSurface(
-                radius: 24,
+                radius: radius,
                 style: LiquidGlassSurfaceStyle.control,
                 child: button,
               ),
@@ -286,14 +323,14 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
     return Opacity(
       opacity: onChanged == null ? .5 : 1,
       child: LiquidGlassSurface(
-        radius: 28,
+        radius: 20,
         style: LiquidGlassSurfaceStyle.control,
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(3),
         child: FallbackSelectionTrack(
           selectedIndex: segments.indexWhere(
             (segment) => segment.value == selected,
           ),
-          radius: 24,
+          radius: 17,
           children: [
             for (final segment in segments)
               Semantics(
@@ -305,23 +342,23 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
                 onTap: onChanged == null ? null : () => select(segment.value),
                 child: Material(
                   color: Colors.transparent,
-                  borderRadius: BorderRadius.circular(24),
+                  borderRadius: BorderRadius.circular(17),
                   child: FallbackPressable(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(17),
                     scaleOnPress: false,
                     feedbackOnTap: false,
                     onTap: onChanged == null
                         ? null
                         : () => select(segment.value),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: 48,
+                      constraints: BoxConstraints(
+                        minHeight: largeText ? 48 : 30,
                         minWidth: 48,
                       ),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
-                          vertical: 8,
+                          vertical: 5,
                         ),
                         child: Center(
                           child: Text(

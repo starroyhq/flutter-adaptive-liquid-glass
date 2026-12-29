@@ -1,3 +1,40 @@
+## 0.11.0
+
+- `LiquidGlassButton` gains `expand` to fill a bounded width horizontally while
+  keeping its label and icon centered, for full-width primary calls to action
+  in cards and sheets.
+- `LiquidGlassButton` and `LiquidGlassButton.icon` gain `size`
+  (`LiquidGlassButtonSize.regular` and `LiquidGlassButtonSize.small`). A small
+  button uses UIKit's medium 34-point glass capsule on iOS 26+ while keeping a
+  44-point touch target, and grows with Dynamic Type.
+- `LiquidGlassButtonGroup` omits the outer 4-point group side insets when it
+  contains a single action, so a single icon-only group renders as a 48-point
+  circle instead of a 56×48 oval.
+
+## 0.10.0
+
+- Flutter fallback surfaces use solid fills, fine outlines, and soft shadows.
+  Scroll edges use a color fade or hairline without backdrop blur.
+- Fallback tabs keep badges clear of the icon. Segmented controls use a
+  compact track, iOS navigation titles center, and switch and slider accents
+  match the native controls.
+- `LiquidGlassMenuButton.triggerChild` gives a UIKit menu a custom button
+  appearance. `showLiquidGlassMenu` presents a menu at an existing control.
+  Menu items support subtitles and inline groups.
+- The CocoaPods and Dart package versions must agree before release.
+
+## 0.9.2
+
+- On iOS, loading prominent icon buttons use a centered system activity
+  indicator with padding consistent across icon sizes.
+
+## 0.9.1
+
+- Prominent glass buttons on iOS use the Flutter theme's accent foreground
+  for text, icons and the activity indicator. Bright accent fills remain
+  legible in dark mode. Set `foregroundColor` on `LiquidGlassButton` or
+  `LiquidGlassButton.icon` to override the foreground.
+
 ## 0.9.0
 
 - On iOS 26+, standalone buttons use UIKit's glass and prominent glass
@@ -8,13 +45,16 @@
   accepts SF Symbols and PNG icons. UIKit supplies the native menu width and
   presentation. Custom triggers and explicit tap-only or hold-only triggers
   keep their Flutter popovers.
-- In a scrollable Flutter layout such as a `ListView`, `GridView`, or horizontal
+- In a Flutter `ListView`, `GridView`, `SingleChildScrollView`, or horizontal
   scroller, a gesture starting on a default native menu button goes to UIKit.
   Start scrolling outside the button, put the button in a fixed header, or
   use an explicit `.tap` or `.longPress` trigger with the Flutter popover.
 - On iOS 26+, navigation bar actions share a system glass background on each
   side. Actions can show bitmap icons or badges and can open individual UIKit
-  menus. The Flutter fallback reads the same action data.
+  menus. The Flutter fallback reads the same action data and remains available
+  for navigation actions with a long press or at large text sizes.
+
+See the [0.9.0 upgrade notes](doc/release-0.9.0.md#upgrading-from-08x).
 
 ## 0.8.0
 

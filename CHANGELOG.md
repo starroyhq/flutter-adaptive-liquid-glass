@@ -7,6 +7,9 @@
   (`LiquidGlassButtonSize.regular` and `LiquidGlassButtonSize.small`). A small
   button uses UIKit's medium 34-point glass capsule on iOS 26+ while keeping a
   44-point touch target, and grows with Dynamic Type.
+- `LiquidGlassButtonGroup` omits the outer 4-point group side insets when it
+  contains a single action, so a single icon-only group renders as a 48-point
+  circle instead of a 56×48 oval.
 
 ## 0.10.0
 

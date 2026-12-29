@@ -504,7 +504,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
       if (_channelGeneration == _viewGeneration) _sendUpdate();
     }
     final generation = _viewGeneration;
-    var estimate = widget.grouped ? 8.0 : 0.0;
+    var estimate = widget.grouped && widget.items.length > 1 ? 8.0 : 0.0;
     var height = widget.small
         ? NativeButtonLayout.smallHeight
         : NativeButtonLayout.height;

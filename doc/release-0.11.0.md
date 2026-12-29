@@ -8,6 +8,9 @@
 - `LiquidGlassButtonSize` (`regular` and `small`) adds compact 34-point glass
   capsules (`UIButton.Configuration.ButtonSize.medium` on iOS 26+) that retain
   a 44-point touch target and scale with Dynamic Type.
+- `LiquidGlassButtonGroup` omits its outer 4-point side insets when given a
+  single action, keeping single icon-only groups circular (`48 × 48`) in both
+  native and fallback modes.
 
 ## Upgrading from 0.10.0
 

@@ -305,4 +305,55 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets(
+    'a single icon-only LiquidGlassButtonGroup is a 48-point circle while multi-item groups add side insets',
+    (tester) async {
+      _recordPlatformViews(tester);
+      await tester.pumpWidget(
+        _native(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LiquidGlassButtonGroup(
+                actions: [
+                  LiquidGlassAction(
+                    id: 'paste',
+                    label: 'Paste',
+                    icon: Icons.content_paste,
+                    sfSymbol: 'doc.on.doc',
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+              LiquidGlassButtonGroup(
+                actions: [
+                  LiquidGlassAction(
+                    id: 'undo',
+                    label: 'Undo',
+                    icon: Icons.undo,
+                    sfSymbol: 'arrow.uturn.backward',
+                    onPressed: () {},
+                  ),
+                  LiquidGlassAction(
+                    id: 'redo',
+                    label: 'Redo',
+                    icon: Icons.redo,
+                    sfSymbol: 'arrow.uturn.forward',
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      final groups = find.byType(LiquidGlassButtonGroup);
+      expect(tester.getSize(groups.first), const Size(48, 48));
+      expect(tester.getSize(groups.last), const Size(104, 48));
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 }

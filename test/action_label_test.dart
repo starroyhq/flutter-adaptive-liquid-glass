@@ -88,7 +88,7 @@ void main() {
       fallback(LiquidGlassButtonGroup(actions: [save(showLabel: false)])),
     );
     final iconOnly = tester.getSize(find.byType(LiquidGlassButtonGroup));
-    expect(iconOnly, const Size(56, 48));
+    expect(iconOnly, const Size(48, 48));
     await tester.pumpWidget(
       fallback(LiquidGlassButtonGroup(actions: [save()])),
     );

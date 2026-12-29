@@ -113,7 +113,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     stack.spacing = 0
     stack.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(stack)
-    let inset: CGFloat = grouped ? 4 : 0
+    let rawItems = (arguments["items"] as? [[String: Any]] ?? []).filter { $0["id"] is String }
+    let inset: CGFloat = grouped && rawItems.count > 1 ? 4 : 0
     if small {
       NSLayoutConstraint.activate([
         stack.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: inset),
@@ -135,7 +136,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     }
 
     let foreground = Self.color(arguments["foreground"]) ?? .label
-    for item in arguments["items"] as? [[String: Any]] ?? [] {
+    for item in rawItems {
       guard let id = item["id"] as? String else { continue }
       let content = makeContent(item)
       let iconColorValue = item["iconColor"] as? NSNumber
@@ -206,7 +207,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       case "intrinsicSize":
         // Measure UIButton's content, never the constrained platform view.
         let minSide = self.minVisualSide
-        let width = self.buttons.reduce(self.grouped ? CGFloat(8) : CGFloat(0)) {
+        let groupInset: CGFloat = self.grouped && self.buttons.count > 1 ? 8 : 0
+        let width = self.buttons.reduce(groupInset) {
           $0 + max(minSide, $1.intrinsicContentSize.width)
         }
         let height = self.small

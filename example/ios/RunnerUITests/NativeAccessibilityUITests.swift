@@ -339,8 +339,14 @@ final class NativeAccessibilityUITests: XCTestCase {
 
     // The covered catalog tab bar takes taps again once the probe has left.
     app.buttons["Back"].tap()
-    XCTAssertTrue(waitUntilHittable(searchTab))
+    XCTAssertTrue(add.waitForNonExistence(timeout: 10), "The native controls probe must leave")
+    XCTAssertTrue(openProbe.waitForExistence(timeout: 10), "The catalog Search page must return")
+    // A route transition can return an empty accessibility snapshot. Check
+    // the restored page before asking XCTest for the tab's activation point.
+    XCTAssertTrue(searchTab.wait(for: \.isHittable, toEqual: true, timeout: 10),
+                  "The restored Search tab must take taps")
     app.buttons["Controls"].tap()
+    expectText("Surface and buttons")
     XCTAssertTrue(openProbe.waitForNonExistence(timeout: 10))
     revealCatalogSearchEntry("Open native controls probe")
   }
@@ -642,7 +648,11 @@ final class NativeAccessibilityUITests: XCTestCase {
     // Read the system's placement before synthesizing the continuous gesture.
     trigger.tap()
     let favorite = app.buttons["Favorite"]
-    XCTAssertTrue(waitUntilHittable(favorite))
+    if !favorite.waitForExistence(timeout: 5) {
+      trigger.tap()
+    }
+    XCTAssertTrue(waitUntilHittable(favorite, timeout: 15))
+    XCTAssertFalse(favorite.frame.isEmpty)
     let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
       CGVector(dx: favorite.frame.midX - app.frame.minX, dy: favorite.frame.midY - app.frame.minY))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.75)).tap()
@@ -679,18 +689,24 @@ final class NativeAccessibilityUITests: XCTestCase {
     editor.tap()
     // A clean simulator may display the first-use keyboard tutorial.
     let keyboardTutorial = app.buttons["Continue"].firstMatch
-    if waitUntilHittable(keyboardTutorial, timeout: 3) { keyboardTutorial.tap() }
+    if keyboardTutorial.waitForExistence(timeout: 3) {
+      let frame = keyboardTutorial.frame
+      if !frame.isNull && !frame.isInfinite && !frame.isEmpty {
+        keyboardTutorial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      }
+    }
     expectText("Editor focus: true")
     let openMenu = app.buttons["Editor modes"]
     XCTAssertTrue(waitUntilHittable(openMenu))
     openMenu.tap()
-    XCTAssertTrue(waitUntilHittable(quiet))
+    let editorQuiet = app.descendants(matching: .any).matching(identifier: "Quiet mode").firstMatch
+    XCTAssertTrue(waitUntilHittable(editorQuiet, timeout: 15))
     XCTAssertTrue(reset.exists)
     XCTAssertFalse(reset.isEnabled)
     XCTAssertTrue(remove.exists)
     XCTAssertTrue(remove.isEnabled)
     attachScreen("imperative-uimenu-with-editor-focused")
-    quiet.tap()
+    editorQuiet.tap()
     expectText("Editor selection: quiet")
     expectText("Editor focus: true")
     editor.typeText("Still focused")
@@ -1110,11 +1126,16 @@ final class NativeAccessibilityUITests: XCTestCase {
   }
 
   private func closePalette(_ palette: XCUIElement) {
-    let close = palette.buttons.matching(
-      NSPredicate(format: "label IN %@", ["close", "Close", "Done", "关闭", "關閉"])
+    let labels = ["close", "Close", "Done", "Cancel", "Dismiss", "关闭", "關閉"]
+    var close = palette.buttons.matching(
+      NSPredicate(format: "label IN %@", labels)
     ).firstMatch
+    if !close.waitForExistence(timeout: 3) {
+      close = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
     XCTAssertTrue(close.waitForExistence(timeout: 10))
-    close.tap()
+    XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    tapCenter(of: close)
     XCTAssertTrue(palette.waitForNonExistence(timeout: 10))
   }
 

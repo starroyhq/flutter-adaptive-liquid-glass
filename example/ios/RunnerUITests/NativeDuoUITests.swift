@@ -25,13 +25,23 @@ final class NativeDuoUITests: XCTestCase {
     let last = app.buttons["Profile"]
     let history = app.buttons["duo-history"]
     XCTAssertTrue(waitFor {
-      first.exists && last.exists && history.exists &&
-        first.isHittable && last.isHittable && history.isHittable &&
-        (vertical ? first.frame.maxY <= last.frame.minY : first.frame.maxX <= last.frame.minX)
+      guard first.exists, last.exists, history.exists else { return false }
+      let window = self.app.windows.firstMatch.frame
+      let controls = [first, last, history]
+      guard controls.allSatisfy({ !$0.frame.isEmpty && window.intersects($0.frame) }),
+        vertical ? first.frame.maxY <= last.frame.minY : first.frame.maxX <= last.frame.minX
+      else { return false }
+      return controls.allSatisfy(\.isHittable)
     }, "Missing or misplaced system controls in \(name)")
     let frame = app.windows.firstMatch.frame
-    let content = app.scrollViews.firstMatch.frame
-    print("DUO: \(name) window=\(frame) first=\(first.frame) last=\(last.frame) history=\(history.frame)")
+    // Flutter exposes the navigation tray and panes as sibling scroll views.
+    // Measure the one containing the editor, independent of their tree order.
+    let field = app.textFields.firstMatch.frame
+    guard let content = app.scrollViews.allElementsBoundByIndex.map(\.frame)
+      .first(where: { $0.intersects(field) }) else {
+      return XCTFail("Missing notes page in \(name)")
+    }
+    print("DUO: \(name) window=\(frame) content=\(content) first=\(first.frame) last=\(last.frame) history=\(history.frame)")
     if vertical {
       XCTAssertEqual(first.frame.midX, last.frame.midX, accuracy: 2)
       XCTAssertEqual(first.frame.midX, history.frame.midX, accuracy: 6)
@@ -40,6 +50,7 @@ final class NativeDuoUITests: XCTestCase {
       XCTAssertLessThanOrEqual(content.maxX, first.frame.minX)
       if name == "book" {
         XCTAssertLessThan(content.maxX, frame.midX, "The editor must stay clear of the fold")
+        XCTAssertGreaterThan(app.staticTexts["Panes: 2"].frame.minX, frame.midX)
       } else {
         XCTAssertGreaterThan(content.width, frame.width - 120,
                              "Avoid reserving the system side inset twice")
@@ -49,6 +60,12 @@ final class NativeDuoUITests: XCTestCase {
       XCTAssertGreaterThan(first.frame.midY, frame.maxY - 110)
       XCTAssertEqual(content.width, frame.width, accuracy: 1,
                      "A portrait window must not retain the side inset")
+      if name == "tabletop" {
+        XCTAssertLessThan(content.maxY, frame.midY, "The editor must stay above the fold")
+        XCTAssertGreaterThan(app.staticTexts["Panes: 2"].frame.minY, frame.midY)
+      } else {
+        XCTAssertGreaterThan(content.height, frame.height / 2, "Release the fold on unfolding")
+      }
     }
     capture(name)
   }
@@ -64,6 +81,10 @@ final class NativeDuoUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["History visits: 1"].waitForExistence(timeout: 10))
     app.buttons["Profile"].tap()
     XCTAssertTrue(app.staticTexts["Profile"].waitForExistence(timeout: 10))
+    let note = app.textFields.firstMatch
+    note.tap()
+    note.typeText("Keep this draft\n")
+    XCTAssertTrue(waitFor { note.value as? String == "Keep this draft" })
 
     if #available(iOS 27.3, *) {
       // The inner display's landscape axis corresponds to an upright cover.
@@ -80,6 +101,8 @@ final class NativeDuoUITests: XCTestCase {
     XCTAssertTrue(landscape)
     checkBar(vertical: true, name: "inner-landscape")
     XCTAssertTrue(app.staticTexts["Profile"].exists)
+    XCTAssertTrue(app.buttons["Profile"].isSelected)
+    XCTAssertEqual(note.value as? String, "Keep this draft")
     app.buttons["Library"].tap()
     XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 10))
 
@@ -101,7 +124,6 @@ final class NativeDuoUITests: XCTestCase {
     XCTAssertTrue(done.waitForNonExistence(timeout: 10))
 
     if #available(iOS 27.3, *) {
-      hinge.angle = .pi
       device.orientation = .landscapeLeft
     } else {
       print("DUO: rotate to portrait")
@@ -111,8 +133,19 @@ final class NativeDuoUITests: XCTestCase {
       let window = self.app.windows.firstMatch
       return window.exists && window.frame.height > window.frame.width
     })
+    XCTAssertTrue(app.staticTexts["Panes: 2"].waitForExistence(timeout: 15))
+    checkBar(vertical: false, name: "tabletop")
+    if #available(iOS 27.3, *) {
+      hinge.angle = .pi
+    } else {
+      print("DUO: unfold in portrait")
+      fflush(stdout)
+    }
+    XCTAssertTrue(app.staticTexts["Panes: 1"].waitForExistence(timeout: 30))
     checkBar(vertical: false, name: "inner-portrait")
     XCTAssertTrue(app.staticTexts["Library"].exists)
+    XCTAssertTrue(app.buttons["Library"].isSelected)
+    XCTAssertEqual(note.value as? String, "Keep this draft")
     app.buttons["Explore"].tap()
     XCTAssertTrue(app.staticTexts["Explore"].waitForExistence(timeout: 10))
     if #available(iOS 27.3, *) {
@@ -122,8 +155,13 @@ final class NativeDuoUITests: XCTestCase {
       print("DUO: close")
       fflush(stdout)
     }
+    let closed = app.staticTexts.matching(
+      NSPredicate(format: "label BEGINSWITH %@", "Hinge: closed")).firstMatch
+    XCTAssertTrue(closed.waitForExistence(timeout: 30))
     checkBar(vertical: true, name: "cover-restored")
     XCTAssertTrue(app.staticTexts["Explore"].exists)
+    XCTAssertTrue(app.buttons["Explore"].isSelected)
+    XCTAssertEqual(note.value as? String, "Keep this draft")
     XCTAssertTrue(app.staticTexts["History visits: 1"].exists)
     app.buttons["duo-theme"].tap()
     let dark = app.buttons["dark"]

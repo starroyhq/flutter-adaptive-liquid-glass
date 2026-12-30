@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import 'feedback.dart';
-import 'native_platform.dart';
 import 'native_visibility.dart';
 import 'surface.dart';
 import 'theme.dart';
 import 'window_geometry.dart';
+import 'window_geometry_builder.dart';
 
 /// A centered alert or an action sheet presented near the bottom safe area.
 enum LiquidGlassAlertStyle { alert, actionSheet }
@@ -248,21 +248,17 @@ Future<T?> _showPopup<T>({
   final localGlass = LiquidGlassTheme.of(context);
   return navigator.push<T>(
     _GlassPopupRoute<T>(
-      builder: (context) {
-        // An anchored popover chooses its own pane on every anchor move.
-        final page = followsAnchor
-            ? Builder(builder: builder)
+      // A popover chooses its own pane on every anchor move.
+      builder: (context) => withWindowGeometry(
+        context,
+        (context) => followsAnchor
+            ? builder(context)
             : _PopupPane(
                 anchorPoint: anchorPoint,
                 preferLower: preferLowerPane,
                 builder: (context, _) => builder(context),
-              );
-        if (mayHaveVerticalSystemBars &&
-            LiquidGlassWindowGeometry.maybeOf(context) == null) {
-          return LiquidGlassWindowGeometryScope(child: page);
-        }
-        return page;
-      },
+              ),
+      ),
       dismissible: barrierDismissible,
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       themes: InheritedTheme.capture(from: context, to: navigator.context),

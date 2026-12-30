@@ -20,6 +20,7 @@ import 'surface.dart';
 import 'theme.dart';
 import 'native_visibility.dart';
 import 'window_geometry.dart';
+import 'window_geometry_builder.dart';
 
 part 'adaptive_tab_scaffold.dart';
 
@@ -65,7 +66,7 @@ class LiquidGlassTabBar extends StatelessWidget {
         LiquidGlassMode.native) {
       return _buildFallback(context);
     }
-    return _withWindowGeometry(context, _buildNative);
+    return withWindowGeometry(context, _buildNative);
   }
 
   Widget _buildNative(BuildContext context) {
@@ -385,7 +386,9 @@ class LiquidGlassNavigationBar extends StatelessWidget
   Size get preferredSize => const Size.fromHeight(64);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => withWindowGeometry(context, _build);
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
     final glassColors = LiquidGlassTheme.of(context).colors;
     final foreground = glassColors.foreground ?? theme.colorScheme.onSurface;

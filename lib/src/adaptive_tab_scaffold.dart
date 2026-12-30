@@ -1,13 +1,5 @@
 part of 'navigation.dart';
 
-Widget _withWindowGeometry(BuildContext context, WidgetBuilder builder) {
-  if (mayHaveVerticalSystemBars &&
-      LiquidGlassWindowGeometry.maybeOf(context) == null) {
-    return LiquidGlassWindowGeometryScope(child: Builder(builder: builder));
-  }
-  return builder(context);
-}
-
 /// The portion of the window that UIKit already reserved for the vertical bar.
 /// A corner occlusion by itself does not move the tab bar or shrink the page.
 class _SidePlacement {
@@ -77,7 +69,7 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
   final Widget? floatingOverlay;
 
   @override
-  Widget build(BuildContext context) => _withWindowGeometry(context, _build);
+  Widget build(BuildContext context) => withWindowGeometry(context, _build);
 
   static bool _supportsVerticalAction(LiquidGlassAction action) =>
       action.onLongPress == null &&

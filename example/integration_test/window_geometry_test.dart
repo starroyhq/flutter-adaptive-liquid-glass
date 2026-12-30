@@ -69,6 +69,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
+            appBar: const LiquidGlassNavigationBar(title: 'Collection'),
             body: const SafeArea(child: SizedBox.expand(key: body)),
             bottomNavigationBar: LiquidGlassTabBar(
               selectedIndex: 0,
@@ -99,6 +100,10 @@ void main() {
         }
       }
       expect(nativeBar, findsOneWidget);
+      final headingGeometry = LiquidGlassWindowGeometry.of(
+        tester.element(find.text('Collection')),
+      );
+      expect(headingGeometry.verticalBarEdge, isNotNull);
       final bar = tester.getRect(nativeBar);
       final content = tester.getRect(find.byKey(body));
       final padding = MediaQuery.viewPaddingOf(
@@ -115,6 +120,21 @@ void main() {
         expect(content.right, bar.left);
       }
       expect(content.bottom, window.bottom - padding.bottom);
+      final pending = showLiquidGlassAlert<void>(
+        context: tester.element(find.byKey(body)),
+        title: const Text('Saved notes'),
+        actions: const [LiquidGlassAlertAction(label: 'OK', value: null)],
+      );
+      await tester.pumpAndSettle();
+      final title = tester.element(find.text('Saved notes'));
+      expect(
+        LiquidGlassWindowGeometry.of(title).verticalBarEdge,
+        headingGeometry.verticalBarEdge,
+      );
+      Navigator.of(title).pop();
+      await tester.pumpAndSettle();
+      await pending;
+      expect(tester.getRect(nativeBar), bar);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       expect(nativeBar, findsNothing);

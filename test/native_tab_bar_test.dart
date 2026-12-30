@@ -607,5 +607,77 @@ void main() {
       },
       variant: _ios,
     );
+
+    testWidgets(
+      'icon actions leave an empty heading; text and custom holds keep it',
+      (tester) async {
+        const size = Size(466, 678);
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        final received = <String>[];
+        Widget page({required bool mixed}) => scoped(
+          LiquidGlassAdaptiveTabScaffold(
+            appBar: LiquidGlassNavigationBar(
+              title: '',
+              actions: [
+                if (mixed) ...[
+                  LiquidGlassAction(
+                    id: 'edit',
+                    label: 'Edit',
+                    onPressed: () {},
+                  ),
+                  LiquidGlassAction(
+                    id: 'hold',
+                    label: 'Hold',
+                    sfSymbol: 'star',
+                    onLongPress: () {},
+                  ),
+                ],
+                LiquidGlassAction(
+                  id: 'save',
+                  label: 'Save',
+                  sfSymbol: 'tray',
+                  onPressed: () => received.add(mixed ? 'new' : 'old'),
+                ),
+              ],
+            ),
+            tabBar: LiquidGlassTabBar(
+              items: _items,
+              selectedIndex: 0,
+              onSelected: (_) {},
+              trailingAction: LiquidGlassAction(
+                id: 'find',
+                label: 'Find',
+                onPressed: () => received.add('find'),
+              ),
+            ),
+            body: const TextField(),
+          ),
+          const EdgeInsets.only(right: 84),
+        );
+        await tester.pumpWidget(page(mixed: false));
+        await measure(tester, size, 'trailing');
+        final id = last;
+        final editor = tester.state(find.byType(EditableText));
+        expect(find.byType(LiquidGlassNavigationBar), findsNothing);
+        expect(views[id]!['action'], containsPair('symbol', 'magnifyingglass'));
+        await send('barAction', {'id': 'save'});
+        await tester.pumpWidget(page(mixed: true));
+        await tester.pumpAndSettle();
+        final bar = tester.widget<LiquidGlassNavigationBar>(
+          find.byType(LiquidGlassNavigationBar),
+        );
+        expect(bar.actions.map((a) => a.id), ['edit', 'hold']);
+        expect((views[last]!['barActions'] as List).single['id'], 'save');
+        expect(last, id);
+        expect(tester.state(find.byType(EditableText)), same(editor));
+        await send('barAction', {'id': 'hold'});
+        await send('barAction', {'id': 'save'});
+        await send('actionPressed');
+        expect(received, ['old', 'new', 'find']);
+      },
+      variant: _ios,
+    );
   });
 }

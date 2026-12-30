@@ -36,3 +36,6 @@ flutter:
     platforms:
       ios:
         pluginClass: FlutterAdaptiveLiquidGlassPlugin
+      android:
+        package: dev.starroyhq.flutter_adaptive_liquid_glass
+        pluginClass: FlutterAdaptiveLiquidGlassPlugin

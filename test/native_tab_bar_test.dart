@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
-import 'package:flutter_adaptive_liquid_glass/src/native_fallback_report.dart';
+import 'package:flutter_adaptive_liquid_glass/src/fallback_selection_track.dart';
 import 'package:flutter_adaptive_liquid_glass/src/native_tab_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -69,8 +69,6 @@ void main() {
     );
   });
   tearDown(() {
-    nativeTabBarInVerticalBar.value = false;
-    debugResetNativeFallbackReports();
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       null,
@@ -388,63 +386,221 @@ void main() {
     expect(views[last]!['currentIndex'], 1);
   }, variant: _ios);
 
-  testWidgets('a vertical bar report switches to the Flutter tab bar', (
-    tester,
-  ) async {
-    final printed = <String>[];
+  group('system vertical placement', () {
+    const channel = MethodChannel(
+      'flutter_adaptive_liquid_glass/window-geometry',
+    );
     final nativeBar = find.byWidgetPredicate(
       (widget) =>
           widget is UiKitView && widget.viewType == NativeTabBar.viewType,
     );
-    var selected = 0;
-    await tester.pumpWidget(
-      StatefulBuilder(
-        builder: (context, setState) => host(
-          selected: selected,
-          onSelected: (value) => setState(() => selected = value),
-        ),
+    setUp(
+      () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (_) async => null,
       ),
     );
-    await tester.pump();
-    expect(nativeBar, findsOneWidget);
-    // debugPrint must be restored before the test's invariants are checked.
-    final original = debugPrint;
-    debugPrint = (message, {wrapWidth}) => printed.add(message ?? '');
-    try {
-      await send('verticalBar');
-      await tester.pump();
-    } finally {
-      debugPrint = original;
-    }
-    expect(nativeTabBarInVerticalBar.value, isTrue);
-    expect(nativeBar, findsNothing);
-    // Every tab is reachable in the Flutter bar.
-    await tester.tap(find.text('Gamma'));
-    await tester.pump();
-    expect(selected, 2);
-    expect(printed, hasLength(1));
-    expect(printed.single, contains('LiquidGlassTabBar'));
-    expect(printed.single, contains('preferredVerticalBarBehavior'));
-  }, variant: _ios);
-
-  testWidgets('a tab bar built after the report is Flutter from its first '
-      'frame', (tester) async {
-    nativeTabBarInVerticalBar.value = true;
-    final nativeBar = find.byWidgetPredicate(
-      (widget) =>
-          widget is UiKitView && widget.viewType == NativeTabBar.viewType,
+    tearDown(
+      () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
     );
-    final created = views.length;
-    final original = debugPrint;
-    debugPrint = (message, {wrapWidth}) {};
-    try {
-      await tester.pumpWidget(host());
-      expect(find.text('Alpha'), findsOneWidget);
-      await tester.pump();
-    } finally {
-      debugPrint = original;
+
+    Future<void> measure(WidgetTester tester, Size size, String? edge) async {
+      await binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeSuccessEnvelope({
+          'width': size.width,
+          'height': size.height,
+          'verticalBarEdge': edge,
+        }),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
     }
-    expect(nativeBar, findsNothing);
-    expect(views.length, created);
-  }, variant: _ios);
+
+    Widget scoped(Widget page, EdgeInsets padding) => MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(padding: padding, viewPadding: padding),
+        child: LiquidGlassWindowGeometryScope(child: child!),
+      ),
+      home: LiquidGlassTheme(data: const _NativeTheme(), child: page),
+    );
+
+    for (final adaptive in [false, true]) {
+      testWidgets(
+        'native tabs move bottom → side → bottom with live geometry (adaptive: $adaptive)',
+        (tester) async {
+          const cover = Size(466, 678);
+          const portrait = Size(669, 951);
+          addTearDown(tester.view.reset);
+          tester.view.devicePixelRatio = 1;
+          var selected = 0;
+          final choices = <int>[];
+          const field = TextField();
+          const bodyKey = ValueKey('content');
+          Widget app(EdgeInsets padding) => scoped(
+            StatefulBuilder(
+              builder: (context, setState) {
+                final tabs = LiquidGlassTabBar(
+                  items: _items,
+                  selectedIndex: selected,
+                  onSelected: (index) => setState(() {
+                    choices.add(index);
+                    selected = index;
+                  }),
+                );
+                const body = SafeArea(
+                  child: Center(key: bodyKey, child: field),
+                );
+                return adaptive
+                    ? LiquidGlassAdaptiveTabScaffold(body: body, tabBar: tabs)
+                    : Scaffold(body: body, bottomNavigationBar: tabs);
+              },
+            ),
+            padding,
+          );
+          tester.view.physicalSize = cover;
+          await tester.pumpWidget(app(const EdgeInsets.only(right: 84)));
+          await measure(tester, cover, 'trailing');
+          expect(
+            tester.getRect(nativeBar),
+            const Rect.fromLTWH(382, 0, 84, 678),
+          );
+          expect(tester.getSize(find.byKey(bodyKey)).width, 382);
+          expect(views[last]!['glassOverflow'], 0);
+          expect(find.byType(FallbackSelectionTrack), findsNothing);
+          final viewer = last;
+          final context = tester.element(find.byKey(bodyKey));
+          showDialog<void>(
+            context: context,
+            builder: (_) => const AlertDialog(title: Text('Cover')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            (sent(viewer, 'setSuppressed').last as Map)['suppressed'],
+            isTrue,
+          );
+          await send('tabSelected', 2);
+          await tester.pump();
+          expect(choices, isEmpty);
+          expect(find.byType(FallbackSelectionTrack), findsNothing);
+          Navigator.of(context).pop();
+          await tester.pumpAndSettle();
+          expect(last, viewer);
+          expect(
+            (sent(viewer, 'setSuppressed').last as Map)['suppressed'],
+            isFalse,
+          );
+          await tester.enterText(find.byType(TextField), 'Keep my draft');
+          final editor = tester.state(find.byType(EditableText));
+          for (final index in [1, 2, 0, 2]) {
+            await send('tabSelected', index);
+            await tester.pump();
+          }
+          expect(choices, [1, 2, 0, 2]);
+          tester.view.physicalSize = portrait;
+          await tester.pumpWidget(app(EdgeInsets.zero));
+          await measure(tester, portrait, null);
+          expect(
+            tester.getRect(nativeBar),
+            const Rect.fromLTWH(0, 859, 669, 92),
+          );
+          expect(tester.getSize(find.byKey(bodyKey)).width, 669);
+          expect(views[last]!['currentIndex'], 2);
+          expect(views[last]!['glassOverflow'], 20);
+          expect(tester.state(find.byType(EditableText)), same(editor));
+          expect(find.text('Keep my draft'), findsOneWidget);
+          expect(find.byType(FallbackSelectionTrack), findsNothing);
+          await tester.pumpWidget(app(const EdgeInsets.only(left: 72)));
+          await measure(tester, portrait, 'leading');
+          expect(tester.getRect(nativeBar), const Rect.fromLTWH(0, 0, 72, 951));
+          await measure(tester, portrait, null);
+          expect(tester.getSize(nativeBar).height, 92);
+          expect(find.byType(FallbackSelectionTrack), findsNothing);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          expect(nativeBar, findsNothing);
+        },
+        variant: _ios,
+      );
+    }
+
+    testWidgets(
+      'the vertical controller receives native actions, badges and menus',
+      (tester) async {
+        const size = Size(951, 669);
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        const padding = EdgeInsets.only(right: 84);
+        final received = <String>[];
+        Widget app(bool show) => scoped(
+          LiquidGlassAdaptiveTabScaffold(
+            appBar: show
+                ? LiquidGlassNavigationBar(
+                    title: 'Notes',
+                    actions: [
+                      LiquidGlassAction(
+                        id: 'history',
+                        label: 'History',
+                        sfSymbol: 'clock',
+                        badge: '2',
+                        onPressed: () => received.add('history'),
+                      ),
+                      LiquidGlassAction(
+                        id: 'theme',
+                        label: 'Theme',
+                        sfSymbol: 'paintpalette',
+                        menu: LiquidGlassNavigationMenu(
+                          items: const [
+                            LiquidGlassMenuItem(label: 'Dark', value: 'dark'),
+                          ],
+                          onSelected: received.add,
+                        ),
+                      ),
+                    ],
+                  )
+                : null,
+            tabBar: LiquidGlassTabBar(
+              items: _items,
+              selectedIndex: 0,
+              onSelected: (_) {},
+            ),
+            body: const SizedBox.expand(),
+          ),
+          padding,
+        );
+        await tester.pumpWidget(app(false));
+        await measure(tester, size, 'trailing');
+        await tester.pumpWidget(app(true));
+        await tester.pumpAndSettle();
+        final id = last;
+        final actions = views[id]!['barActions'] as List;
+        expect(actions.map((a) => a['id']), ['history', 'theme']);
+        expect(actions.first['badge'], '2');
+        expect(find.byType(UiKitView), findsOneWidget);
+        expect(find.byType(FallbackSelectionTrack), findsNothing);
+        await send('barAction', {'id': 'history'});
+        await send('barAction', {'id': 'theme', 'selection': 0});
+        await send('barAction', {'id': 'theme', 'selection': 999});
+        await tester.pumpWidget(app(true));
+        await tester.pumpAndSettle();
+        expect(last, id);
+        expect(received, ['history', 'dark']);
+        try {
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          await send('barAction', {'id': 'history'});
+          await send('barAction', {'id': 'theme', 'selection': 0});
+          expect(received, ['history', 'dark']);
+        } finally {
+          binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        }
+      },
+      variant: _ios,
+    );
+  });
 }

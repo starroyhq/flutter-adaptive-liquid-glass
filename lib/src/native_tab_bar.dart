@@ -6,6 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'actions.dart';
+import 'feedback.dart';
+import 'menu_data.dart';
 import 'native_icon_raster.dart';
 import 'native_tab_item.dart';
 import 'native_visibility.dart';
@@ -28,6 +31,8 @@ class NativeTabBar extends StatefulWidget {
     required this.onTabSelected,
     this.action,
     this.onActionPressed,
+    this.vertical = false,
+    this.barActions = const [],
   });
 
   final List<NativeTabItem> items;
@@ -38,6 +43,10 @@ class NativeTabBar extends StatefulWidget {
   /// The separate round button after the tabs, which never selects a tab.
   final NativeTabItem? action;
   final VoidCallback? onActionPressed;
+
+  /// The full-height system bar shares the vertical edge with UIKit actions.
+  final bool vertical;
+  final List<LiquidGlassAction> barActions;
 
   /// The platform view type registered by the iOS plugin.
   static const viewType = 'flutter_adaptive_liquid_glass/tab-bar';
@@ -56,16 +65,12 @@ class NativeTabBar extends StatefulWidget {
   State<NativeTabBar> createState() => _NativeTabBarState();
 }
 
-/// Set once a system tab bar reports that UIKit puts its tabs in the vertical
-/// bar at the screen edge (iOS 27.1 and later, as on iPhone Duo), where only
-/// the selected tab shows. Tab bars then draw the Flutter bar for the rest of
-/// the process.
-final nativeTabBarInVerticalBar = ValueNotifier<bool>(false);
-
 class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
   List<Map<String, Object?>>? _tabs;
   Map<String, Object?>? _action;
+  List<Map<String, Object?>> _barItems = const [];
+  Map<String, Map<int, String>> _menuValues = const {};
   int _payloadVersion = 0;
   int _payloadRequest = 0;
   late int _structure;
@@ -76,7 +81,32 @@ class _NativeTabBarState extends State<NativeTabBar> {
   static int _structureOf(NativeTabBar bar) => Object.hashAll([
     for (final item in bar.items) item.structuralSignature,
     bar.action?.structuralSignature,
+    bar.vertical,
   ]);
+
+  // Callbacks are resolved from the current widget at dispatch time. A new
+  // closure alone must not recreate the controller on every tab selection.
+  static bool _sameBarActions(
+    List<LiquidGlassAction> a,
+    List<LiquidGlassAction> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x.id != y.id ||
+          x.label != y.label ||
+          x.sfSymbol != y.sfSymbol ||
+          x.icon != y.icon ||
+          !listEquals(x.iconPng, y.iconPng) ||
+          x.badge != y.badge ||
+          (x.onPressed == null) != (y.onPressed == null) ||
+          x.menu?.enabled != y.menu?.enabled ||
+          (x.menu != null && !sameMenuItems(x.menu!.items, y.menu!.items))) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Tabs first, then the action.
   static List<String?> _badgesOf(NativeTabBar bar) => [
@@ -96,7 +126,8 @@ class _NativeTabBarState extends State<NativeTabBar> {
   void didUpdateWidget(NativeTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     final structure = _structureOf(widget), badges = _badgesOf(widget);
-    if (structure != _structure) {
+    if (structure != _structure ||
+        !_sameBarActions(oldWidget.barActions, widget.barActions)) {
       _structure = structure;
       _badges = badges;
       unawaited(_preparePayloads());
@@ -155,13 +186,46 @@ class _NativeTabBarState extends State<NativeTabBar> {
       };
     }
 
+    final menuValues = <String, Map<int, String>>{};
+    Future<Map<String, Object?>> barItem(LiquidGlassAction item) async {
+      final menu = item.menu;
+      final entries = menu == null
+          ? null
+          : snapshotMenuItems(menu.items, <String>{});
+      final icon = item.icon;
+      final image =
+          item.iconPng ??
+          (icon == null || item.sfSymbol != null
+              ? null
+              : await nativeIconPng(icon, canvasSize: 22, glyphSize: 18));
+      final payload = entries == null ? null : await prepareNativeMenu(entries);
+      if (payload != null) menuValues[item.id] = payload.values;
+      return {
+        'id': item.id,
+        'label': item.label,
+        'symbol': item.sfSymbol,
+        'png': image,
+        'template': item.iconPng == null,
+        'mirror': item.iconPng == null && (icon?.matchTextDirection ?? false),
+        'badge': item.badge,
+        'enabled': menu == null
+            ? item.onPressed != null
+            : menu.enabled && menu.items.isNotEmpty,
+        if (payload != null) 'menu': payload.items,
+      };
+    }
+
     final action = widget.action;
+    final barItems = widget.barActions.map(barItem).toList();
     final tabs = await Future.wait(widget.items.map(payload));
     final actionPayload = action == null ? null : await payload(action);
+    final barPayload = await Future.wait(barItems);
     if (!mounted || request != _payloadRequest) return;
     setState(() {
       _tabs = tabs;
       _action = actionPayload;
+      _barItems = barPayload;
+      _menuValues = menuValues;
       _payloadVersion = request;
     });
   }
@@ -196,8 +260,25 @@ class _NativeTabBarState extends State<NativeTabBar> {
         WidgetsBinding.instance.ensureVisualUpdate();
       case 'actionPressed':
         widget.onActionPressed?.call();
-      case 'verticalBar':
-        nativeTabBarInVerticalBar.value = true;
+      case 'barAction':
+        final arguments = call.arguments;
+        if (arguments is! Map || !LiquidGlassFeedback.canInteract(context)) {
+          return;
+        }
+        for (final item in widget.barActions) {
+          if (item.id != arguments['id']) continue;
+          final menu = item.menu;
+          if (menu == null &&
+              arguments['selection'] == null &&
+              item.onPressed != null) {
+            LiquidGlassFeedback.tap(context);
+            item.onPressed!();
+          } else if (menu != null && menu.enabled) {
+            final selected = _menuValues[item.id]?[arguments['selection']];
+            if (selected != null) menu.onSelected(selected);
+          }
+          return;
+        }
     }
   }
 
@@ -243,7 +324,9 @@ class _NativeTabBarState extends State<NativeTabBar> {
     final width = constraints.hasBoundedWidth
         ? constraints.maxWidth
         : MediaQuery.sizeOf(context).width;
-    const height = NativeTabBar.height + NativeTabBar.glassOverflow;
+    final height = widget.vertical
+        ? constraints.maxHeight
+        : NativeTabBar.height + NativeTabBar.glassOverflow;
     if (tabs == null || (widget.action != null && action == null)) {
       return SizedBox(width: width, height: height);
     }
@@ -271,7 +354,8 @@ class _NativeTabBarState extends State<NativeTabBar> {
           'selectedItemColor': widget.selectedItemColor.toARGB32(),
           'brightness': dark ? 'dark' : 'light',
           'rtl': rtl,
-          'glassOverflow': NativeTabBar.glassOverflow,
+          'glassOverflow': widget.vertical ? 0.0 : NativeTabBar.glassOverflow,
+          if (widget.vertical) 'barActions': _barItems,
           'suppressed': route.suppressed,
           'popupOwner': route.popupOwner,
         },

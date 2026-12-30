@@ -55,8 +55,11 @@ private final class AdaptiveLiquidGlassTabBar: NSObject, FlutterPlatformView {
         onActionPressed: { [weak self] in
           self?.channel.invokeMethod("actionPressed", arguments: nil)
         },
-        onVerticalBar: { [weak self] in
-          self?.channel.invokeMethod("verticalBar", arguments: nil)
+        onBarAction: { [weak self] id, selection in
+          guard let self, self.fade?.hidden == false else { return }
+          var message: [String: Any] = ["id": id]
+          message["selection"] = selection
+          self.channel.invokeMethod("barAction", arguments: message)
         })
       nativeView.translatesAutoresizingMaskIntoConstraints = false
       container.addSubview(nativeView)
@@ -151,6 +154,7 @@ private struct AdaptiveTabItem {
 private struct AdaptiveTabBarConfiguration {
   let tabs: [AdaptiveTabItem]
   let action: AdaptiveTabItem?
+  let barActions: [[String: Any]]
   let currentIndex: Int
   let selectedItemColor: UIColor?
   /// Mirrors the Flutter theme's brightness, independent of the device.
@@ -163,6 +167,7 @@ private struct AdaptiveTabBarConfiguration {
     let tabs = (arguments["tabs"] as? [[String: Any]] ?? []).map(AdaptiveTabItem.init)
     self.tabs = tabs
     action = (arguments["action"] as? [String: Any]).map(AdaptiveTabItem.init)
+    barActions = arguments["barActions"] as? [[String: Any]] ?? []
     let requested = (arguments["currentIndex"] as? NSNumber)?.intValue ?? 0
     currentIndex = min(max(0, requested), max(tabs.count - 1, 0))
     selectedItemColor = Self.color(arguments["selectedItemColor"])
@@ -196,8 +201,7 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   private let tabBarController = UITabBarController()
   private let onTabSelected: (Int) -> Void
   private let onActionPressed: () -> Void
-  private let onVerticalBar: () -> Void
-  private var reportedVerticalBar = false
+  private let onBarAction: (String, Int?) -> Void
   private var defaultTabBarTintColor: UIColor?
   /// Identifiers of the selectable tabs in order, without the action.
   private var tabIdentifiers: [String] = []
@@ -209,11 +213,11 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   init(configuration: AdaptiveTabBarConfiguration,
        onTabSelected: @escaping (Int) -> Void,
        onActionPressed: @escaping () -> Void,
-       onVerticalBar: @escaping () -> Void) {
+       onBarAction: @escaping (String, Int?) -> Void) {
     self.configuration = configuration
     self.onTabSelected = onTabSelected
     self.onActionPressed = onActionPressed
-    self.onVerticalBar = onVerticalBar
+    self.onBarAction = onBarAction
     super.init(frame: .zero)
     backgroundColor = .clear
     clipsToBounds = false
@@ -271,33 +275,6 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     // A reattached bar can fall back to the appearance's baked-in colors.
     applyUserInterfaceStyle()
     applySelectedTintColor()
-    reportVerticalBarIfNeeded()
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    reportVerticalBarIfNeeded()
-  }
-
-  /// Whether UIKit puts the tabs in the vertical bar at the screen edge, as
-  /// on iPhone Duo with iOS 27.1, where this band shows only the selected
-  /// tab. The host view controller's `preferredVerticalBarBehavior` decides
-  /// this; an embedded controller's own preference is not consulted. The
-  /// trait is read by key so the plugin still compiles with older SDKs.
-  private var systemPlacesVerticalBar: Bool {
-    guard #available(iOS 27.1, *) else { return false }
-    let key = "verticalBarEdge"
-    guard traitCollection.responds(to: NSSelectorFromString(key)) else { return false }
-    return ((traitCollection.value(forKey: key) as? NSNumber)?.intValue ?? 0) != 0
-  }
-
-  /// Hides the bar before it is drawn in the vertical bar and asks Dart for
-  /// the Flutter tab bar instead, once.
-  private func reportVerticalBarIfNeeded() {
-    guard !reportedVerticalBar, window != nil, systemPlacesVerticalBar else { return }
-    reportedVerticalBar = true
-    tabBarController.view.isHidden = true
-    onVerticalBar()
   }
 
   /// The view controller whose view shows the bar: the Flutter view
@@ -365,8 +342,8 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   private func makeTabs() -> [UITab] {
     var tabs: [UITab] = configuration.tabs.enumerated().map { index, item in
       let tab = UITab(title: item.label, image: item.image,
-                      identifier: "\(Self.tabIdentifierPrefix)\(index)") { _ in
-        Self.makeTabContentController()
+                      identifier: "\(Self.tabIdentifierPrefix)\(index)") { [weak self] _ in
+        self?.makeTabContentController() ?? UIViewController()
       }
       if #available(iOS 26.1, *) {
         // `UITab.selectedImage` is absent from SDKs before 26.1; key-value
@@ -380,7 +357,9 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     if let action = configuration.action {
       // Selection of this tab is refused in the delegate, so the system search
       // never activates; the tap goes to Flutter instead.
-      let search = UISearchTab { _ in Self.makeTabContentController() }
+      let search = UISearchTab { [weak self] _ in
+        self?.makeTabContentController() ?? UIViewController()
+      }
       search.automaticallyActivatesSearch = false
       search.title = action.label
       if let image = action.image { search.image = image }
@@ -396,10 +375,46 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     return tabs
   }
 
-  private static func makeTabContentController() -> UIViewController {
+  private func makeTabContentController() -> UIViewController {
     let controller = UIViewController()
     controller.view.backgroundColor = .clear
-    return controller
+    guard !configuration.barActions.isEmpty else { return controller }
+    // UIKit combines the navigation items and tabs into one system vertical
+    // region. A standalone UINavigationBar cannot participate in that layout.
+    controller.navigationItem.rightBarButtonItems =
+      configuration.barActions.reversed().compactMap(makeBarItem)
+    let navigation = UINavigationController(rootViewController: controller)
+    navigation.view.backgroundColor = .clear
+    return navigation
+  }
+
+  private func makeBarItem(_ props: [String: Any]) -> UIBarButtonItem? {
+    guard let id = props["id"] as? String, let label = props["label"] as? String else { return nil }
+    let image = AdaptiveLiquidGlassMenu.image(
+      symbol: props["symbol"] as? String,
+      png: (props["png"] as? FlutterStandardTypedData)?.data,
+      template: props["template"] as? Bool == true,
+      mirror: props["mirror"] as? Bool == true,
+      direction: configuration.rightToLeft ? .rightToLeft : .leftToRight)
+    let item: UIBarButtonItem
+    if let entries = props["menu"] as? [[String: Any]] {
+      let menu = AdaptiveLiquidGlassMenu.make(items: entries) { [weak self] selection in
+        self?.onBarAction(id, selection)
+      }
+      item = UIBarButtonItem(title: label, image: image, primaryAction: nil, menu: menu)
+    } else {
+      item = UIBarButtonItem(title: label, image: image, primaryAction: UIAction { [weak self] _ in
+        self?.onBarAction(id, nil)
+      })
+    }
+    item.accessibilityIdentifier = id
+    item.accessibilityLabel = label
+    item.isEnabled = props["enabled"] as? Bool ?? false
+    item.tintColor = .label
+    if let badge = props["badge"] as? String {
+      item.badge = badge.isEmpty ? .indicator() : .string(badge)
+    }
+    return item
   }
 
   /// iOS 27 separates the search tab only when it is the prominent tab. The

@@ -453,6 +453,9 @@ needed.
 
 `LiquidGlassTabBar` in `Scaffold.bottomNavigationBar` can follow the system
 edge directly. Keep that scaffold's interactive content inside `SafeArea`.
+The bars and popup routes share a window subscription, even without an
+app-wide scope. Install `LiquidGlassWindowGeometryScope` above the Navigator
+when your own pages also need to read native window geometry.
 For automatic side clearance and navigation actions above the tabs, use
 `LiquidGlassAdaptiveTabScaffold`:
 
@@ -496,7 +499,8 @@ window coordinates. With no anchor, a vertical split uses the leading pane;
 sheets and action sheets use the lower pane on a horizontal split. The modal
 barrier still covers the chosen Navigator. Use `LiquidGlassHinge.listenable`
 for optional continuous input (`angleRadians` and `status`), and use
-`LiquidGlassWindowGeometry` for layout. The sensor is null when unavailable.
+`LiquidGlassWindowGeometry` for layout. The listenable's value is `null`
+before the first reading and when hinge data is unavailable.
 
 [Runnable Duo example](example/README.md#iphone-duo-example) ·
 [Apple: Adjusting bar behavior](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo) ·

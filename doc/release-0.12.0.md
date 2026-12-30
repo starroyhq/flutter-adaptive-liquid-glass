@@ -78,9 +78,9 @@ any controller or focus node it supplies.
   Tab and segment selections received while the route is covered or the app
   inactive do not trigger application callbacks. An unaccepted selection is
   reconciled to the value supplied by the app.
-- The horizontal system tab bar reserves its 92-point layout band while icon data is
-  prepared. Flutter tabs compact the surrounding space when the separate
-  search action would squeeze their touch targets.
+- The horizontal system tab bar reserves its 92-point layout band while icon
+  data is prepared. Flutter tabs compact the surrounding space when the
+  separate search action would squeeze their touch targets.
 - Flutter buttons and menu triggers with `detail` retain semantic tap and
   long-press actions. An explicit `semanticLabel` replaces the combined label.
 
@@ -90,7 +90,9 @@ On iOS 27.1+ with the iOS 27.1+ SDK, `LiquidGlassTabBar` uses UIKit's
 `UITabBarController` on the vertical edge and at the bottom. The vertical
 host receives the full window height and consumes the space UIKit already
 reserved. Apps can remove the old `preferredVerticalBarBehavior` workaround
-if they want normal automatic placement.
+if they want normal automatic placement. With a plain `Scaffold`, keep
+interactive content inside `SafeArea`. The tab slot retains the home
+indicator inset while the system tabs occupy the vertical edge.
 
 For upper navigation actions on the same edge, pass a
 `LiquidGlassNavigationBar` as the `appBar` of `LiquidGlassAdaptiveTabScaffold`.

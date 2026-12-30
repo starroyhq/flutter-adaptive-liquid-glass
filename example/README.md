@@ -159,19 +159,28 @@ flutter run -d <duo-simulator-id> --target=lib/duo_example.dart
 
 Use Xcode 27.1 or later. The [example](lib/duo_example.dart) gives UIKit
 two navigation actions and four tabs. Tap **History**, select **Profile**,
-and enter a draft. Open the device in landscape and then rotate the inner
-display to portrait. Check that the top and bottom groups share the system
-edge in vertical placement, the tabs return to the bottom in portrait, and
-the content uses the released width. Verify the selection, draft and history
-count when closing the device again. Try the **Appearance** menu and open
-**Review notes** with the device partially folded.
+and enter a draft. Open the device in landscape, partially fold it, and open
+**Review notes**. Rotate the partially open device to portrait, then unfold
+it. Check that the tabs return to the bottom in portrait, and the content
+uses the released width. Verify the selection, draft and history count when
+closing the device again. Try the **Appearance** menu.
 
 | iPhone Duo simulator, iOS 27.1 | Expected placement |
 | --- | --- |
 | [Cover, 466 × 678](../doc/images/duo-cover.webp) | System actions under the status area, icon tabs at the lower edge |
 | [Inner landscape, 951 × 669](../doc/images/duo-inner-landscape.webp) | One vertical bar, with the full width of the remaining content area |
-| [Partially open, 951 × 669](../doc/images/duo-book.webp) | Two panes; the example places the editor and heading in the leading pane |
+| [Partially open, 951 × 669](../doc/images/duo-book.webp) | The heading and editor use the leading pane, and window details use the other pane |
+| [Partially open, 669 × 951](../doc/images/duo-tabletop.webp) | The editor stays above the horizontal fold; details and tabs appear below it |
 | [Inner portrait, 669 × 951](../doc/images/duo-inner-portrait.webp) | Horizontal tabs with labels; no leftover vertical inset |
+| [Cover after closing, dark mode](../doc/images/duo-cover-dark.webp) | The selected tab and draft survive reopening the system menu and changing appearance |
+
+To check both the geometry bridge and a plain `Scaffold.bottomNavigationBar`
+on a closed Duo without an app-wide geometry scope, run from `example`:
+
+```sh
+flutter test -d "$GLASS_SIMULATOR_ID" --dart-define=GLASS_EXPECT_DUO_OUTER=true \
+  integration_test/window_geometry_test.dart
+```
 
 For the dedicated UI test, start with a closed Duo simulator, use Xcode 27.3
 and prepare the CocoaPods example as in [Native slider acceptance](#native-slider-acceptance).
@@ -188,7 +197,9 @@ xcodebuild -workspace Runner.xcworkspace -scheme NativeSliderAcceptance \
 ```
 
 On older Duo runtimes that cannot set the hinge through `XCUIHinge`, use
-Device Hub's pose and rotation controls at each `DUO:` prompt.
+Device Hub's pose and rotation controls at each `DUO:` prompt. The test
+allows 30 seconds for each change. Keep the simulator's software keyboard
+enabled for the draft entry step.
 
 ## Window geometry example
 

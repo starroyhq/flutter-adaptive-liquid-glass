@@ -57,6 +57,7 @@ class _SidePlacement {
 /// with a vertical bar, UIKit arranges eligible [appBar] icon actions above
 /// the tabs. Text actions and custom long presses remain in the heading.
 /// The side inset is consumed once; the body can use [SafeArea] normally.
+/// The horizontal bar is hidden while the software keyboard is visible.
 class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
   const LiquidGlassAdaptiveTabScaffold({
     super.key,
@@ -127,7 +128,10 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
           backgroundColor: backgroundColor,
           extendBody: extendBody,
           appBar: heading,
-          bottomNavigationBar: side == null ? tabBar : null,
+          bottomNavigationBar:
+              side == null && MediaQuery.viewInsetsOf(context).bottom == 0
+              ? tabBar
+              : null,
           body: SafeArea(
             top: false,
             bottom: false,

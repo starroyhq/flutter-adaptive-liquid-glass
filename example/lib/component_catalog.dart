@@ -89,7 +89,8 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
     home: Builder(builder: _home),
   );
 
-  Widget _home(BuildContext context) => Scaffold(
+  Widget _home(BuildContext context) => LiquidGlassAdaptiveTabScaffold(
+    extendBody: false,
     appBar: LiquidGlassNavigationBar(
       title: 'Component catalog',
       actions: [
@@ -117,7 +118,7 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
             ),
           ),
           const Text(
-            'Search and popup content use Flutter. On iOS 26+, tabs stay native unless UIKit moves them to a vertical bar.',
+            'Search and popup content use Flutter. On iOS 26+, UIKit places tabs on the bottom or the side.',
           ),
           const SizedBox(height: 16),
           TextButton(
@@ -206,34 +207,32 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
         ],
       ),
     ),
-    bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-        ? null
-        : LiquidGlassTabBar(
-            items: const [
-              LiquidGlassTabItem(
-                label: 'Controls',
-                icon: Icons.tune,
-                sfSymbol: 'slider.horizontal.3',
-              ),
-              LiquidGlassTabItem(
-                label: 'Pickers',
-                icon: Icons.palette_outlined,
-                sfSymbol: 'paintpalette',
-              ),
-              LiquidGlassTabItem(
-                label: 'Popups',
-                icon: Icons.layers_outlined,
-                sfSymbol: 'square.stack',
-              ),
-              LiquidGlassTabItem(
-                label: 'Search',
-                icon: Icons.search,
-                sfSymbol: 'magnifyingglass',
-              ),
-            ],
-            selectedIndex: _page,
-            onSelected: (value) => setState(() => _page = value),
-          ),
+    tabBar: LiquidGlassTabBar(
+      items: const [
+        LiquidGlassTabItem(
+          label: 'Controls',
+          icon: Icons.tune,
+          sfSymbol: 'slider.horizontal.3',
+        ),
+        LiquidGlassTabItem(
+          label: 'Pickers',
+          icon: Icons.palette_outlined,
+          sfSymbol: 'paintpalette',
+        ),
+        LiquidGlassTabItem(
+          label: 'Popups',
+          icon: Icons.layers_outlined,
+          sfSymbol: 'square.stack',
+        ),
+        LiquidGlassTabItem(
+          label: 'Search',
+          icon: Icons.search,
+          sfSymbol: 'magnifyingglass',
+        ),
+      ],
+      selectedIndex: _page,
+      onSelected: (value) => setState(() => _page = value),
+    ),
   );
 
   List<Widget> _controls(BuildContext context) => [

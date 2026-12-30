@@ -43,6 +43,45 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
+  testWidgets(
+    'the adaptive scaffold keeps its body and overlay while the keyboard hides horizontal tabs',
+    (tester) async {
+      size(tester, const Size(390, 844));
+      Widget app(double inset) => _host(
+        division: null,
+        keyboard: EdgeInsets.only(bottom: inset),
+        child: LiquidGlassAdaptiveTabScaffold(
+          extendBody: false,
+          tabBar: LiquidGlassTabBar(
+            items: const [
+              LiquidGlassTabItem(label: 'One', icon: Icons.home),
+              LiquidGlassTabItem(label: 'Two', icon: Icons.person),
+            ],
+            selectedIndex: 0,
+            onSelected: (_) {},
+          ),
+          floatingOverlay: const Positioned(
+            right: 8,
+            bottom: 8,
+            child: SizedBox.square(key: _anchor, dimension: 30),
+          ),
+          body: const Center(child: TextField()),
+        ),
+      );
+      await tester.pumpWidget(app(0));
+      final editor = tester.state(find.byType(EditableText));
+      expect(find.byType(LiquidGlassTabBar), findsOneWidget);
+      await tester.pumpWidget(app(300));
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidGlassTabBar), findsNothing);
+      expect(tester.getRect(find.byKey(_anchor)).bottom, lessThan(544));
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      expect(find.byType(LiquidGlassTabBar), findsOneWidget);
+      expect(tester.state(find.byType(EditableText)), same(editor));
+    },
+  );
+
   for (final direction in TextDirection.values) {
     testWidgets(
       'heading stays in the leading pane and actions stay reachable ($direction)',

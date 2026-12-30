@@ -26,9 +26,10 @@ removes package-managed movement independently of material selection.
 The native tab bar is an explicit exception to mode selection: iOS 26+ keeps
 the system tab bar, including when the theme requests fallback or opaque
 surfaces. Opaque mode or reduced transparency adds a solid backdrop. UIKit
-places tabs in a full-height host on the vertical edge when requested by the
-window. Regular shared capsules and segments can switch to Flutter
-for large text. Native navigation trays remain 44 points tall.
+lays out vertical tabs at the full window size, exposing only the reserved
+side inset. Regular shared capsules and segments can switch to Flutter
+for large text. Native navigation trays use 44 points on ordinary iPhones
+and 48 points in the Duo top bar guide.
 
 ## The 22 capabilities
 
@@ -44,7 +45,7 @@ appearance and accessibility preferences. Example locations below refer to
 | 2 | Button: `LiquidGlassButton` | UIKit glass or prominent glass button with a native activity indicator and press feedback; follows Flutter text direction and scales for large text | Two null callbacks or loading disable activation; optional long press, `detail`, icon colour and size, and pop-up indicator; a native single-line title that does not fit ends with an ellipsis | Controls → Surface and buttons; `GLASS_NEW_CONTROLS` page | [fallback_test.dart](../test/fallback_test.dart), [button_detail_test.dart](../test/button_detail_test.dart), [prominent_button_test.dart](../test/prominent_button_test.dart) |
 | 3 | Icon button: `LiquidGlassButton.icon` | UIKit glass or prominent glass button with a semibold symbol or trimmed glyph bitmap; a glyph with `matchTextDirection` is mirrored right to left, and a semantic SF Symbol such as `arrow.backward` takes its right-to-left form | Same button interaction with required `semanticLabel` and fallback `IconData` | Controls → Surface and buttons → Add; `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_LAYOUT_PROBE` pages | [native_capsule_test.dart](../test/native_capsule_test.dart), [native_sizing_test.dart](../test/native_sizing_test.dart) |
 | 4 | Shared action capsule: `LiquidGlassButtonGroup` | One package UIKit glass capsule containing plain buttons, ordered in the Flutter text direction; an action's enabled state updates in place | One shared material, 48-point regular or 44-point bar targets, stable action IDs and per-action enabled state | Controls → Grouped toolbar | [button_group_test.dart](../test/button_group_test.dart) |
-| 5 | Navigation bar: `LiquidGlassNavigationBar` | Hybrid: Flutter lays out the fixed-scale centered iOS heading and 44-point UIKit trays inside system side margins; overflowing menu trays allow horizontal drags | Per-side scrolling, bitmap icons, menus, badges, long presses and optional subtitle; covered trays fit the original bounds | Catalog page header; Search → Native navigation probe → Add actions | [native_navigation_test.dart](../test/native_navigation_test.dart), [navigation_subtitle_test.dart](../test/navigation_subtitle_test.dart), [navigation_actions_test.dart](../test/navigation_actions_test.dart) |
+| 5 | Navigation bar: `LiquidGlassNavigationBar` | Hybrid: Flutter positions the fixed-scale iOS heading and UIKit trays using system margins or the Duo top bar guide; overflowing menu trays allow horizontal drags | Per-side scrolling, bitmap icons, menus, badges, long presses and optional subtitle; covered trays fit the original bounds | Catalog page header; Search → Native navigation probe → Add actions | [native_navigation_test.dart](../test/native_navigation_test.dart), [navigation_subtitle_test.dart](../test/navigation_subtitle_test.dart), [navigation_actions_test.dart](../test/navigation_actions_test.dart) |
 | 6 | Tab bar: `LiquidGlassTabBar` | Package `UITabBarController` bridge built with `UITab`, retained on iOS 26+; text and dot badges update in place; `trailingAction` is a `UISearchTab`, the prominent tab on iOS 27; a tab with only an `IconData` is a template bitmap at the bar's icon size; the controller is a child of the view controller that shows the bar; tabs follow the Flutter text direction, the first at the right in right to left | Shared moving selection capsule; 2–5 controlled items, optional badges, selected icons and labels; optional `trailingAction`, a separate round button (the native search-style item on iOS 26) | Catalog bottom tabs; `GLASS_NEW_CONTROLS`, `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_RTL_PROBE` pages | [native_tab_bar_test.dart](../test/native_tab_bar_test.dart), [fallback_selection_test.dart](../test/fallback_selection_test.dart), [tab_bar_search_test.dart](../test/tab_bar_search_test.dart), [flutter_adaptive_liquid_glass_test.dart](../test/flutter_adaptive_liquid_glass_test.dart) |
 | 7 | Segmented control: `LiquidGlassSegmentedControl<T>` | Package `UISegmentedControl` bridge, as wide as the control; a choice the parent does not adopt is reverted on the next frame; segments follow the Flutter text direction | Shared moving selection capsule; unique typed values, controlled selection, nullable callback disables | Controls → Segmented control; `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_RTL_PROBE` pages | [native_segmented_control_test.dart](../test/native_segmented_control_test.dart), [native_sizing_test.dart](../test/native_sizing_test.dart), [fallback_selection_test.dart](../test/fallback_selection_test.dart), [color_theme_test.dart](../test/color_theme_test.dart) |
 | 8 | Activity indicator: `LiquidGlassActivityIndicator` | Package `UIActivityIndicatorView` bridge with atomic configuration and retained instances | Package-painted indicator; medium/large size, stopped visibility and semantic label; reduced motion uses a static indicator | Controls → Activity and progress | [status_toolbar_test.dart](../test/status_toolbar_test.dart), [native_status_test.dart](../test/native_status_test.dart) |
@@ -67,8 +68,9 @@ appearance and accessibility preferences. Example locations below refer to
 
 `LiquidGlassAdaptiveTabScaffold` composes a controlled tab bar and an optional
 navigation bar. On iPhone Duo the same system `UITabBarController` presentation
-handles both axes, with `UINavigationController` providing eligible icon actions
-in the upper group. The body consumes the side inset once. See
+handles both axes, with `UINavigationController` providing separate leading
+and trailing icon groups. An independent search action follows the tabs.
+The body consumes the side inset once. See
 [the Duo fixture](../example/lib/duo_example.dart),
 [native tab tests](../test/native_tab_bar_test.dart),
 [pane tests](../test/duo_layout_test.dart) and

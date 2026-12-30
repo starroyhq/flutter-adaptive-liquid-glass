@@ -420,6 +420,7 @@ areas.
 | `safeArea` | The window's `MediaQuery.viewPadding`, including system insets while the keyboard is open |
 | `horizontalSizeClass`, `verticalSizeClass` | UIKit's `compact` or `regular` class for each axis, when available |
 | `verticalBarEdge` | UIKit's recommended `leading` or `trailing` edge for vertical navigation, when available |
+| `topBarFrame` | The window-space rectangle UIKit provides for a 48-point top control row on supported iPhones |
 | `displayFeatures` | Flutter's display features together with active UIKit divisions, in Flutter window coordinates |
 | `reservedRegions` | Rectangles with a division or occlusion kind, an `isActive` flag and the reported fold posture |
 | `windowControlMargins` | UIKit guide-adjusted margins for iPad window controls, when available |
@@ -437,32 +438,43 @@ and UIKit, and unavailable native properties are `null`.
 [Runnable window geometry example](example/README.md#window-geometry-example)
 
 On iOS 27.1 and later, builds using the iOS 27.1 or later SDK read UIKit's
-Duo vertical edge and reserved regions. Window control margins are available
-on iPadOS 26 and later.
+vertical edge, top bar guide and reserved regions. Window control margins
+are available on iPadOS 26 and later.
 [UIKit reserved regions](https://developer.apple.com/documentation/uikit/uiview/reservedregion) ·
 [iPad window control layout](https://developer.apple.com/videos/play/wwdc2025/282/)
 
 ### iPhone Duo
 
-Build with Xcode 27.1 or later. The outer display and the landscape inner
-display can place controls on the side; the portrait inner display normally
-uses horizontal bars. UIKit's current `verticalBarEdge` and the window's
-safe area determine the layout. A camera cutout alone never requests a side
-bar. No hardware identifier, hinge-angle threshold or extra side padding is
-needed.
+Build with Xcode 27.1 or later. By default, UIKit stacks status items,
+navigation controls and tabs along the side on the cover and in inner
+landscape. In inner portrait, navigation controls appear at the top and
+tabs at the bottom. The package follows `verticalBarEdge` and the window's
+safe area. A camera cutout alone never requests a side bar. No hardware
+identifier, hinge-angle threshold or extra side padding is needed.
 
 `LiquidGlassTabBar` in `Scaffold.bottomNavigationBar` can follow the system
 edge directly. Keep that scaffold's interactive content inside `SafeArea`.
 The bars and popup routes share a window subscription, even without an
 app-wide scope. Install `LiquidGlassWindowGeometryScope` above the Navigator
 when your own pages also need to read native window geometry.
-For automatic side clearance and navigation actions above the tabs, use
+With a plain `Scaffold.appBar`, navigation buttons stay in its 64-point
+heading when the status items are on the side. For automatic side clearance,
+the full system heading height and navigation actions above the tabs, use
 `LiquidGlassAdaptiveTabScaffold`:
 
 ```dart
 LiquidGlassAdaptiveTabScaffold(
   appBar: LiquidGlassNavigationBar(
     title: 'Library',
+    leading: [
+      LiquidGlassAction(
+        id: 'back',
+        label: 'Back',
+        icon: Icons.arrow_back,
+        sfSymbol: 'chevron.backward',
+        onPressed: goBack,
+      ),
+    ],
     actions: [
       LiquidGlassAction(
         id: 'history',
@@ -481,17 +493,39 @@ LiquidGlassAdaptiveTabScaffold(
     ],
     selectedIndex: selectedIndex,
     onSelected: (index) => setState(() => selectedIndex = index),
+    trailingAction: LiquidGlassAction(
+      id: 'search',
+      label: 'Search',
+      onPressed: openSearch,
+    ),
   ),
 );
 ```
 
-A full-height `UITabBarController` occupies the side inset already reserved
-by UIKit. In native mode a `UINavigationController` supplies the upper group
-of trailing icon actions, including system menus. UIKit handles the separate
-groups, selection, compression, accessibility labels and overflow. Leading
-actions, text-only actions and custom long presses stay in the heading.
-The scaffold consumes the system side inset once and preserves the body's
-element as the tabs return to the bottom. Do not add another rail width.
+For a vertical bar, `UITabBarController` lays out at the full window size so
+its controls line up with the status items. Only the system side inset is
+visible and accepts touches in Flutter. In native mode a
+`UINavigationController` receives separate groups of icons and menus from
+`leading` and `actions`. On the iOS 27.1 simulator,
+UIKit places `leading` below the status area, then `actions`, then the tabs
+near the bottom. An optional `trailingAction` appears below the tabs.
+UIKit handles spacing, selection, accessibility and overflow. Text-only
+actions and custom long presses stay in the heading.
+
+With a vertical bar, the adaptive scaffold places the title at the leading
+edge of the top row. In inner portrait, both groups return to the sides
+of the title. The [UIKit bar layout guide](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo#Place-a-custom-bar)
+aligns the 48-point buttons with the clock and status icon. The title stays
+centered on the window when it fits. Content begins at the top safe-area
+boundary. The scaffold consumes the system side inset once and preserves
+the body's element as the tabs return to the bottom.
+
+For a [horizontal toolbar on the inner display](doc/images/duo-landscape-horizontal.webp),
+the app's host controller can request [horizontal bars](https://developer.apple.com/documentation/uikit/uiverticalbarbehavior/disabled).
+UIKit changes the status items and the tab bar together. The
+[example host](example/ios/Runner/SceneDelegate.swift) does this only at
+regular width when launched with `-GlassHorizontalToolbar`. The compact
+cover keeps automatic placement. The plugin leaves this policy to the host.
 
 For an active fold, headings avoid the divider and popovers follow the
 anchor's pane as it moves. Alerts and sheets accept `anchorPoint` in logical
@@ -506,9 +540,9 @@ before the first reading and when hinge data is unavailable.
 [Apple: Adjusting bar behavior](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo) ·
 [Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)
 
-| Inner display, landscape | Inner display, portrait |
-| --- | --- |
-| ![System actions and vertical tabs in landscape](doc/images/duo-inner-landscape.webp) | ![System tabs at the bottom in portrait](doc/images/duo-inner-portrait.webp) |
+| Cover | Inner display, landscape | Inner display, portrait |
+| --- | --- | --- |
+| ![Clock, actions, tabs and search on the right](doc/images/duo-cover.webp) | ![System actions and vertical tabs in landscape](doc/images/duo-inner-landscape.webp) | ![System tabs at the bottom in portrait](doc/images/duo-inner-portrait.webp) |
 
 ## Component catalog
 
@@ -685,8 +719,12 @@ Scaffold(
 Alerts and sheets dim the page with 20% black in a light theme and 48% in a
 dark one; pass `barrierColor` to choose another scrim.
 
-`LiquidGlassTabBar(trailingAction: ...)` adds a separate round button after the
-tabs, the native search-style item on iOS 26. With
+`LiquidGlassTabBar(trailingAction: ...)` adds one independent round button.
+On a bottom bar it follows the tabs: on the right in left-to-right layouts
+and the left in right-to-left layouts. There is no separate side setting.
+Supply `icon: Icons.add` and `sfSymbol: 'plus'` for a create action, or omit
+both for the default magnifying glass. Tapping the button invokes `onPressed`
+and preserves the selected tab. With
 `LiquidGlassSearchScaffold(searchPlacement: LiquidGlassSearchPlacement.tabBar)`
 that button starts search, and the field docks at the bottom above the keyboard
 with a close button until search ends.
@@ -1109,13 +1147,14 @@ visible. Without a package popup, the guard has no effect. For other custom
 overlays that must cover a native control, hide that control while the overlay
 is on screen. Verify overlapping layouts on iOS hardware.
 
-`LiquidGlassNavigationBar` lays out its leading actions, centered title and
-optional subtitle, and trailing actions inside the system's 16- or 20-point
-iOS side margins around 44-point native Liquid Glass bar buttons and shared
-capsules (`LiquidGlassButtonSize.bar`), so the bar tracks its page across
-every transition and back swipe without iOS 26 / 27.2 `UINavigationBar` pinning
-leading buttons to the screen edge. Use distinct action IDs across the bar. An
-action can use an SF Symbol, a PNG (`iconPng`), or a Flutter glyph rasterized
+On ordinary iPhones `LiquidGlassNavigationBar` lays out a centered title and
+optional subtitle between 44-point native Liquid Glass buttons and shared
+capsules (`LiquidGlassButtonSize.bar`). Flutter keeps the 16- or 20-point
+iOS side margins during transitions and back swipes. See [iPhone Duo](#iphone-duo)
+for the shared status row and the vertical layout.
+
+Use distinct action IDs across the bar. An action can use an SF Symbol,
+a PNG (`iconPng`), or a Flutter glyph rasterized
 for UIKit; `badge` renders inside the button's bounds (with `""` showing a dot
 and `null` clearing it), `LiquidGlassNavigationMenu` opens a per-item UIKit
 menu, and long-press actions and disabled items update or trigger natively
@@ -1170,8 +1209,8 @@ controls in profile mode on a device.
   and channel values (see [Date and color pickers](#date-and-color-pickers)) and
   the slider's percentage value, which `semanticFormatterCallback` replaces.
 - Regular button groups and segmented controls switch to Flutter at large
-  text sizes. In native mode on iOS the centered navigation heading and
-  44-point bar buttons keep their fixed text size, including for long presses.
+  text sizes. In native mode on iOS the navigation heading and bar buttons
+  keep their fixed text size, including for long presses.
   Debug builds print each such reason
   once with `debugPrint`, naming the control and what to change; release
   builds print nothing. Native sliders, switches and steppers stay native at

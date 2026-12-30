@@ -68,8 +68,8 @@ any controller or focus node it supplies.
 
 ### Navigation and interaction
 
-- Flutter lays out the heading and per-side 44-point UIKit capsules. The
-  title stays centered on iOS and uses a fixed text scale. An overflowing tray
+- Flutter lays out the heading and per-side UIKit capsules. On ordinary
+  iPhones the title stays centered between 44-point controls. An overflowing tray
   gives a horizontal drag to Flutter so the last action remains reachable.
   Scroll to a menu and tap to open it. When the tray fits, UIKit receives the
   initial touch for press-and-drag selection. Standalone native menu triggers
@@ -87,19 +87,36 @@ any controller or focus node it supplies.
 ### iPhone Duo and folds
 
 On iOS 27.1+ with the iOS 27.1+ SDK, `LiquidGlassTabBar` uses UIKit's
-`UITabBarController` on the vertical edge and at the bottom. The vertical
-host receives the full window height and consumes the space UIKit already
-reserved. Apps can remove the old `preferredVerticalBarBehavior` workaround
-if they want normal automatic placement. With a plain `Scaffold`, keep
+`UITabBarController` on the vertical edge and at the bottom. In vertical
+layouts the controller uses the full window size to align controls with the
+status items. Its platform view consumes only the side inset. Remove the
+old `preferredVerticalBarBehavior` workaround to get automatic placement on
+the cover and in inner landscape. With a plain `Scaffold`, keep
 interactive content inside `SafeArea`. The tab slot retains the home
 indicator inset while the system tabs occupy the vertical edge.
 
 For upper navigation actions on the same edge, pass a
 `LiquidGlassNavigationBar` as the `appBar` of `LiquidGlassAdaptiveTabScaffold`.
 Pass the existing controlled `tabBar` and `body`. Remove manual rail widths
-and orientation checks. Icon actions can join the system stack; text-only
-and custom long-press actions remain in the heading. See the
+and orientation checks. The `leading` and `actions` icons and menus move as
+separate navigation groups above the tabs. Put a custom Back icon in
+`leading` and keep routing in its `onPressed` callback. Text-only and custom
+long-press actions remain in the heading. The tab bar's `trailingAction`
+follows the tabs: below them in a vertical bar, on the right in a left-to-right
+bottom bar, and on the left in a right-to-left bottom bar. See the
 [example](../example/lib/duo_example.dart) and [setup](../README.md#iphone-duo).
+
+`LiquidGlassWindowGeometry.topBarFrame` exposes UIKit's 48-point control row.
+The adaptive scaffold aligns the title to the leading edge when the tabs
+are vertical. In inner portrait, the heading and its buttons share the top
+inset with the status items. Use the actual body constraints when translating
+window coordinates to a pane: adding the app bar's preferred height to the
+top inset would count the same row twice.
+
+For a horizontal toolbar on a wide display, the [example host](../example/ios/Runner/SceneDelegate.swift)
+opts out of vertical bars at regular width only. This also puts the tabs at
+the bottom. The compact cover keeps its automatic vertical layout. The
+plugin never changes the host's `preferredVerticalBarBehavior`.
 
 `LiquidGlassWindowGeometry.subScreens` reports the panes split by active
 divisions. `showLiquidGlassAlert` and `showLiquidGlassSheet` accept an

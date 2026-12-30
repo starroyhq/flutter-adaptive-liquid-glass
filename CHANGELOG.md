@@ -1,9 +1,18 @@
 ## 0.12.0
 
 - On iPhone Duo, UIKit handles both the vertical and horizontal tab bar.
-  `LiquidGlassAdaptiveTabScaffold` groups navigation icons above the tabs in
-  the system side inset. A posture change can return the same page to a
+  `LiquidGlassAdaptiveTabScaffold` keeps the `leading` and `actions` icon
+  groups separate above the tabs. An optional `trailingAction` follows the
+  tabs on both axes. A posture change can return the same page to a
   bottom bar without carrying over a side margin or a process-wide fallback.
+- The vertical controller uses the window's full width to align its controls
+  with the status items. When UIKit puts the clock and status icon in one
+  row, `LiquidGlassNavigationBar` uses `LiquidGlassWindowGeometry.topBarFrame`
+  to place buttons beside them. Content starts just below that row.
+- Gate Duo APIs on the iOS 27.1 SDK so Xcode 27.0 can build the existing
+  horizontal controls with the same Swift compiler.
+- The independent tab bar button honors a custom `icon` on iOS even without
+  an `sfSymbol`. Omitting both keeps the system search icon.
 - Active folds separate popup content into panes. Alerts and sheets accept
   `anchorPoint`, and a popover follows its anchor between panes. Use the
   geometry helpers for layout and `LiquidGlassHinge.listenable` for optional
@@ -19,7 +28,7 @@
   rounded clip and the highlight stays behind the content.
 - Crowded iOS navigation trays scroll to every action, including menus. Trays
   that fit keep UIKit's immediate press-and-drag selection. The Flutter
-  stand-in under a dialog fits the native 44-point tray.
+  stand-in under a dialog fits the native tray.
 - Buttons and menu triggers with `detail` expose their combined label and
   enabled tap and long-press actions to accessibility services.
 - Native tabs and segments reject late selections on covered or inactive

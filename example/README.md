@@ -157,22 +157,51 @@ for the normal-duration slider result and the remaining platform coverage.
 flutter run -d <duo-simulator-id> --target=lib/duo_example.dart
 ```
 
-Use Xcode 27.1 or later. The [example](lib/duo_example.dart) gives UIKit
-two navigation actions and four tabs. Tap **History**, select **Profile**,
-and enter a draft. Open the device in landscape, partially fold it, and open
-**Review notes**. Rotate the partially open device to portrait, then unfold
-it. Check that the tabs return to the bottom in portrait, and the content
-uses the released width. Verify the selection, draft and history count when
-closing the device again. Try the **Appearance** menu.
+Use Xcode 27.1 or later. The [example](lib/duo_example.dart) places **History**
+in `leading`, the **Appearance** menu in `actions`, and **Search** in the tab
+bar's `trailingAction`. On the cover, check their order: History, Appearance,
+four tabs, then Search. The buttons should line up with the clock and status
+icon. Open Search and cancel it. The selected tab should
+stay the same. To switch sections from search, type `lib` and tap **Library**.
+
+Tap **History**, select **Profile**, and enter a draft. Open the device in
+landscape, partially fold it, and open **Review notes**. Rotate the partially
+open device to portrait, then unfold it. History and Appearance should flank
+the centered title on the same row as the clock. Search sits to the right of
+the bottom tabs in this left-to-right example. The content should use the full
+width and start immediately below the shared row.
+
+Cancel a search, tap **History** again and choose **system** in **Appearance**.
+Close the device again and verify the selection, draft and history count.
+Open **Appearance**, dismiss it without a selection, then press
+and drag to **light**. Reopen the menu and tap **dark**. The draft and selected
+tab should survive both changes.
 
 | iPhone Duo simulator, iOS 27.1 | Expected placement |
 | --- | --- |
-| [Cover, 466 × 678](../doc/images/duo-cover.webp) | System actions under the status area, icon tabs at the lower edge |
-| [Inner landscape, 951 × 669](../doc/images/duo-inner-landscape.webp) | One vertical bar, with the full width of the remaining content area |
+| [Cover, 466 × 678](../doc/images/duo-cover.webp) | Clock, status icon, History, Appearance, tabs and Search stack on the right at x = 418 |
+| [Inner landscape, 951 × 669](../doc/images/duo-inner-landscape.webp) | Vertical controls centered at x = 903; content width 867 |
 | [Partially open, 951 × 669](../doc/images/duo-book.webp) | The heading and editor use the leading pane, and window details use the other pane |
 | [Partially open, 669 × 951](../doc/images/duo-tabletop.webp) | The editor stays above the horizontal fold; details and tabs appear below it |
-| [Inner portrait, 669 × 951](../doc/images/duo-inner-portrait.webp) | Horizontal tabs with labels; no leftover vertical inset |
+| [Inner portrait, 669 × 951](../doc/images/duo-inner-portrait.webp) | Title and buttons centered at y = 48; full-width content starts at y = 82 |
 | [Cover after closing, dark mode](../doc/images/duo-cover-dark.webp) | The selected tab and draft survive reopening the system menu and changing appearance |
+
+**Optional horizontal toolbar on the inner display.** In the Xcode scheme,
+add `-GlassHorizontalToolbar` under **Run → Arguments Passed On Launch**,
+or relaunch the installed Duo example on a simulator:
+
+```sh
+xcrun simctl launch --terminate-running-process "$GLASS_SIMULATOR_ID" \
+  dev.starroyhq.flutterAdaptiveLiquidGlass.example -GlassHorizontalToolbar
+```
+
+The [example host](ios/Runner/SceneDelegate.swift) asks
+UIKit for [horizontal bars](https://developer.apple.com/documentation/uikit/uiverticalbarbehavior/disabled)
+at regular width. In [inner landscape](../doc/images/duo-landscape-horizontal.webp)
+the clock, status icon, title and buttons share y = 48. The tabs move to
+the bottom, and content uses the full width from y = 82. Closing the device
+returns the controls to the right side. Leave the argument out to test the
+default placements above.
 
 To check both the geometry bridge and a plain `Scaffold.bottomNavigationBar`
 on a closed Duo without an app-wide geometry scope, run from `example`:
@@ -182,7 +211,7 @@ flutter test -d "$GLASS_SIMULATOR_ID" --dart-define=GLASS_EXPECT_DUO_OUTER=true 
   integration_test/window_geometry_test.dart
 ```
 
-For the dedicated UI test, start with a closed Duo simulator, use Xcode 27.3
+For the dedicated UI tests, start with a closed Duo simulator, use Xcode 27.3
 and prepare the CocoaPods example as in [Native slider acceptance](#native-slider-acceptance).
 From `example/ios`, run:
 
@@ -199,7 +228,13 @@ xcodebuild -workspace Runner.xcworkspace -scheme NativeSliderAcceptance \
 On older Duo runtimes that cannot set the hinge through `XCUIHinge`, use
 Device Hub's pose and rotation controls at each `DUO:` prompt. The test
 allows 30 seconds for each change. Keep the simulator's software keyboard
-enabled for the draft entry step.
+enabled for the draft entry step. `testNativeTabsAcrossDisplays` records
+seven screenshots, from `cover` to `cover-dark`, including both half-open
+orientations. `testHorizontalStatusRowAcrossDisplays` records the cover,
+the horizontal toolbar and the restored cover. Both tests compare the
+control positions with the system clock and status icon. On iOS 27.1 a
+default screenshot can show the sleeping cover, so the tests match the
+full-screen window to the available displays.
 
 ## Window geometry example
 
@@ -208,10 +243,11 @@ flutter run -d <device-id> --target=lib/window_geometry_example.dart
 ```
 
 The [example](lib/window_geometry_example.dart) shows the current window's
-size classes, safe area, vertical navigation edge, reserved regions and Flutter
-display features. Rotate, fold or resize the device to see how the reported
-values change. On supported iPads, the example also shows window-control
-margins. A dash marks an unavailable size class or vertical edge.
+size classes, safe area, top bar frame, vertical navigation edge, reserved
+regions and Flutter display features. Rotate, fold or resize the device
+to see how the reported values change. On supported iPads, the example also
+shows window-control margins. A dash marks an unavailable size class or
+vertical edge.
 
 ## Original material probe
 

@@ -1116,9 +1116,18 @@ final class NativeAccessibilityUITests: XCTestCase {
   }
 
   private func closePalette(_ palette: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-    let close = palette.buttons.matching(
-      NSPredicate(format: "label IN %@", ["close", "Close", "Done", "关闭", "關閉"])
+    let labels = ["close", "Close", "Done", "Cancel", "Dismiss", "关闭", "關閉"]
+    var close = palette.buttons.matching(
+      NSPredicate(format: "label IN %@", labels)
     ).firstMatch
+    // iOS 27 can expose the remote color picker's navigation button outside
+    // the UIColorPicker accessibility container. Keep the scoped query first,
+    // then search the app-level system buttons before declaring it absent.
+    if !close.waitForExistence(timeout: 3) {
+      close = app.buttons.matching(
+        NSPredicate(format: "label IN %@", labels)
+      ).firstMatch
+    }
     XCTAssertTrue(close.waitForExistence(timeout: 10), file: file, line: line)
     // Match Close in the active remote picker, then send a physical tap
     // once XCTest reports that the button can receive it.

@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -59,5 +59,67 @@ void main() {
       expect(tester.takeException(), isNull);
     },
     skip: defaultTargetPlatform != TargetPlatform.iOS,
+  );
+
+  testWidgets(
+    'a plain Scaffold gives the cover tab controller the system side inset',
+    (tester) async {
+      const body = ValueKey('safe-content');
+      // No app-wide geometry scope: the tab slot subscribes on its own.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: const SafeArea(child: SizedBox.expand(key: body)),
+            bottomNavigationBar: LiquidGlassTabBar(
+              selectedIndex: 0,
+              onSelected: (_) {},
+              items: const [
+                LiquidGlassTabItem(
+                  label: 'Home',
+                  icon: Icons.home,
+                  sfSymbol: 'house',
+                ),
+                LiquidGlassTabItem(
+                  label: 'Saved',
+                  icon: Icons.bookmark,
+                  sfSymbol: 'bookmark',
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final window = tester.getRect(find.byType(Scaffold));
+      final nativeBar = find.byType(UiKitView);
+      for (var attempt = 0; attempt < 80; attempt++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (nativeBar.evaluate().length == 1 &&
+            tester.getSize(nativeBar).height == window.height) {
+          break;
+        }
+      }
+      expect(nativeBar, findsOneWidget);
+      final bar = tester.getRect(nativeBar);
+      final content = tester.getRect(find.byKey(body));
+      final padding = MediaQuery.viewPaddingOf(
+        tester.element(find.byType(Scaffold)),
+      );
+      expect(bar.height, window.height);
+      expect(bar.width, greaterThan(0));
+      if (bar.left == window.left) {
+        expect(bar.width, padding.left);
+        expect(content.left, bar.right);
+      } else {
+        expect(bar.right, window.right);
+        expect(bar.width, padding.right);
+        expect(content.right, bar.left);
+      }
+      expect(content.bottom, window.bottom - padding.bottom);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(nativeBar, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+    skip: !expectDuoOuterScreen || defaultTargetPlatform != TargetPlatform.iOS,
   );
 }

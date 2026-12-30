@@ -464,13 +464,18 @@ void main() {
             padding,
           );
           tester.view.physicalSize = cover;
-          await tester.pumpWidget(app(const EdgeInsets.only(right: 84)));
+          await tester.pumpWidget(
+            app(const EdgeInsets.only(right: 84, bottom: 34)),
+          );
           await measure(tester, cover, 'trailing');
           expect(
             tester.getRect(nativeBar),
             const Rect.fromLTWH(382, 0, 84, 678),
           );
-          expect(tester.getSize(find.byKey(bodyKey)).width, 382);
+          expect(
+            tester.getRect(find.byKey(bodyKey)),
+            const Rect.fromLTWH(0, 0, 382, 644),
+          );
           expect(views[last]!['glassOverflow'], 0);
           expect(find.byType(FallbackSelectionTrack), findsNothing);
           final viewer = last;

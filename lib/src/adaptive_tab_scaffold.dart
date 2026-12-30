@@ -176,7 +176,7 @@ class _SideTabSlot extends InheritedWidget {
 }
 
 /// A conventional Scaffold.bottomNavigationBar cannot give UIKit the window
-/// height. The portal occupies no bottom space and follows its owning route.
+/// height. The portal follows its owning route without reserving a tab row.
 class _SideTabPortal extends StatefulWidget {
   const _SideTabPortal({required this.placement, required this.child});
 
@@ -194,6 +194,8 @@ class _SideTabPortalState extends State<_SideTabPortal> {
   Widget build(BuildContext context) => OverlayPortal(
     controller: _controller,
     overlayChildBuilder: (_) => widget.placement.position(widget.child),
-    child: const SizedBox.shrink(),
+    // Scaffold removes the body's bottom padding whenever this slot exists.
+    // Keep only the home indicator inset, even when the tabs are at the side.
+    child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
   );
 }

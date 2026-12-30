@@ -876,10 +876,18 @@ final local = inherited.copyWith(
 ```
 
 Fallback `selection`, `border`, and `shadow` colors retain the alpha you
-supply. Fallback material paints `surfaceTint` as a solid fill. Verify custom
-foregrounds against their surface in both themes. The `highlight` and
-`blurSigma` options remain available for source compatibility and have no
-effect on the planar material.
+supply. Flutter fallback materials combine a bounded `BackdropFilter`, a
+protective tint, a rim highlight and a contact shadow when the embedder reports
+backdrop support. `blurSigma` controls the rich fallback blur. Use
+`materialQuality: LiquidGlassMaterialQuality.simplified` for a lower-cost blur,
+or `opaque` for a solid surface.
+
+Android reports backdrop support and the public low-memory-device signal through
+the package plugin. `auto` chooses the simplified material on a low-memory
+device, and `reduceTransparency` or high contrast always chooses the opaque
+surface. The first frame is conservative until the Android capability query
+returns. An embedder or test can provide an explicit capability override with
+`LiquidGlassMaterialCapabilitiesScope`.
 
 On iOS 26+, colors are forwarded through the available public native tint,
 foreground and selected-item APIs. UIKit keeps its native material and
@@ -921,8 +929,10 @@ switches fixed-height native controls to flexible Flutter controls. The caller c
 forward an explicit OS/application reduced-transparency preference through
 `LiquidGlassThemeData`.
 
-The Flutter fallback uses a solid light or dark fill, a thin outline, rounded
-corners, and one soft shadow. Opaque and high-contrast modes remove the shadow.
+The Flutter fallback uses a bounded blur where available, a tint that mixes with
+the backdrop, a thin outline with a light edge highlight, rounded corners, and
+one soft shadow. Simplified fallback keeps the same material shape with a lower
+blur budget. Opaque and high-contrast modes remove the blur and shadow.
 The segmented track is 36 logical pixels at standard text sizes and grows for
 large text. Fallback navigation centers the title on iOS and aligns it to the
 leading edge elsewhere. Switches and sliders use the same explicit accent on
@@ -936,9 +946,10 @@ Standard buttons retain a 48-point minimum touch target. Press feedback uses a
 120 ms scale and neutral highlight even when Material splashes are disabled.
 Reduced motion disables selection travel and press scale.
 
-This Flutter material is an approximation: it does not implement refraction
-shaders or claim to reproduce UIKit's physical glass rendering. iOS 26 native
-surfaces, shared button capsules and system tabs retain their existing implementation.
+This Flutter material is an approximation. It uses a lightweight edge highlight
+instead of a refraction shader and does not claim to reproduce UIKit's physical
+glass rendering. iOS 26 native surfaces, shared button capsules and system tabs
+retain their existing implementation.
 Keep glass on toolbars/floating controls; use solid reading surfaces for code,
 messages and forms. Text fields remain Flutter widgets inside a surface.
 
@@ -1027,16 +1038,20 @@ picker, color well, progress or activity indicator and native
 Flutter composites each platform view separately, so many of them cost more GPU
 time and memory than the same number of Flutter widgets. A list or settings page
 with a switch on every row creates a UIKit switch for every row that is built.
-Fallback surfaces use Flutter drawing with no backdrop blur. Apart from the
-popup check in [doc/fallback-validation.md](doc/fallback-validation.md), no
-hardware GPU, frame-time or memory profile has been recorded for either path.
+Fallback surfaces use Flutter drawing and may allocate a bounded backdrop blur
+when the capability policy selects the rich material. Apart from the popup
+check in [doc/fallback-validation.md](doc/fallback-validation.md), no hardware
+GPU, frame-time or memory profile has been recorded for either path.
 
 Keep glass on navigation and floating controls. Give a long list, a form or a
 settings page the Flutter controls, keeping the app's colors and feedback:
 
 ```dart
 LiquidGlassTheme(
-  data: LiquidGlassTheme.of(context).copyWith(mode: LiquidGlassMode.fallback),
+  data: LiquidGlassTheme.of(context).copyWith(
+    mode: LiquidGlassMode.fallback,
+    materialQuality: LiquidGlassMaterialQuality.simplified,
+  ),
   child: ListView(children: settingsRows),
 )
 ```

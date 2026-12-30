@@ -537,6 +537,8 @@ for optional continuous input (`angleRadians` and `status`), and use
 before the first reading and when hinge data is unavailable.
 
 [Runnable Duo example](example/README.md#iphone-duo-example) ·
+[UIKit comparison](doc/images/duo-uikit-comparison.webp) ·
+[Action groups and overflow](doc/images/duo-action-groups.webp) ·
 [Apple: Adjusting bar behavior](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo) ·
 [Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)
 

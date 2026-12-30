@@ -161,21 +161,26 @@ Use Xcode 27.1 or later. The [example](lib/duo_example.dart) places **History**
 in `leading`, the **Appearance** menu in `actions`, and **Search** in the tab
 bar's `trailingAction`. On the cover, check their order: History, Appearance,
 four tabs, then Search. The buttons should line up with the clock and status
-icon. Open Search and cancel it. The selected tab should
-stay the same. To switch sections from search, type `lib` and tap **Library**.
+icon. Open Search and cancel it. The selected tab should stay the same.
 
-Tap **History**, select **Profile**, and enter a draft. Open the device in
-landscape, partially fold it, and open **Review notes**. Rotate the partially
+Tap **History**, select **Profile**, enter a draft and dismiss the keyboard.
+Open the device in landscape and check that Profile is still selected.
+Select **Library**, partially fold the device and tap **Review notes**. The
+alert should stay in the editor's pane. Tap **Done**, rotate the partially
 open device to portrait, then unfold it. History and Appearance should flank
 the centered title on the same row as the clock. Search sits to the right of
 the bottom tabs in this left-to-right example. The content should use the full
 width and start immediately below the shared row.
 
 Cancel a search, tap **History** again and choose **system** in **Appearance**.
-Close the device again and verify the selection, draft and history count.
+Select **Explore** and close the device. Check that Explore is still selected,
+the draft is intact and the history count is 2.
 Open **Appearance**, dismiss it without a selection, then press
 and drag to **light**. Reopen the menu and tap **dark**. The draft and selected
 tab should survive both changes.
+
+Finally, open **Search**, enter `lib`, and choose **Library**. Check that the
+page and the selected native tab both change to Library and the draft remains.
 
 | iPhone Duo simulator, iOS 27.1 | Expected placement |
 | --- | --- |
@@ -202,6 +207,20 @@ the clock, status icon, title and buttons share y = 48. The tabs move to
 the bottom, and content uses the full width from y = 82. Closing the device
 returns the controls to the right side. Leave the argument out to test the
 default placements above.
+
+**Compare the system bars.** The [side-by-side screenshots](../doc/images/duo-uikit-comparison.webp)
+pair this example with a UIKit app using `UITabBarController`,
+`UINavigationController` and the same symbols. The two apps use different
+selection tints. On the iOS 27.1 simulator, the clock and status icon had
+the same bounds in all four layouts. The title, History, Appearance and
+Search glyphs differed by at most one pixel in the original 3× captures.
+
+The [overflow example](../doc/images/duo-action-groups.webp) uses a separate
+configuration with two `leading` items (History and a star) and two `actions`
+(Save and Appearance). On the cover, the centers were 52 points apart
+within each group and 60 points apart between groups. Adding a separate
+`trailingAction` with `icon: Icons.add` moved the second group into **More**.
+UIKit chooses the spacing and which items to collapse.
 
 To check both the geometry bridge and a plain `Scaffold.bottomNavigationBar`
 on a closed Duo without an app-wide geometry scope, run from `example`:
@@ -230,7 +249,8 @@ Device Hub's pose and rotation controls at each `DUO:` prompt. The test
 allows 30 seconds for each change. Keep the simulator's software keyboard
 enabled for the draft entry step. `testNativeTabsAcrossDisplays` records
 seven screenshots, from `cover` to `cover-dark`, including both half-open
-orientations. `testHorizontalStatusRowAcrossDisplays` records the cover,
+orientations, then verifies that selecting a search result keeps the draft.
+`testHorizontalStatusRowAcrossDisplays` records the cover,
 the horizontal toolbar and the restored cover. Both tests compare the
 control positions with the system clock and status icon. On iOS 27.1 a
 default screenshot can show the sleeping cover, so the tests match the

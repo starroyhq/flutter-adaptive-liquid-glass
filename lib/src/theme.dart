@@ -26,8 +26,12 @@ class LiquidGlassThemeData {
   final bool reduceTransparency;
   final bool reduceMotion;
 
-  /// Backdrop blur used by the Flutter material fallback.
+  /// Backdrop blur used by the Flutter material fallback. Zero skips the
+  /// filter and uses a solid fill, retaining ordinary borders and shadows.
   final double blurSigma;
+
+  /// Quality of the Flutter material. High contrast and reduced transparency
+  /// always select opaque surfaces. This does not change the native renderer.
   final LiquidGlassMaterialQuality materialQuality;
   final LiquidGlassColors colors;
   final LiquidGlassFeedbackData feedback;

@@ -88,13 +88,14 @@ void main() {
     double radius = 28,
     Color? tint,
     ThemeMode mode = ThemeMode.light,
+    LiquidGlassThemeData glass = const _NativeTheme(),
     Widget child = const SizedBox(width: 200, height: 100),
     Key? key,
   }) => MaterialApp(
     themeMode: mode,
     darkTheme: ThemeData.dark(),
     home: LiquidGlassTheme(
-      data: const _NativeTheme(),
+      data: glass,
       child: Scaffold(
         body: Center(
           child: LiquidGlassSurface(
@@ -106,6 +107,36 @@ void main() {
         ),
       ),
     ),
+  );
+
+  testWidgets(
+    'native, opaque and fallback backgrounds retain an active text field',
+    (tester) async {
+      const input = TextField();
+      await tester.pumpWidget(host(child: input));
+      await tester.enterText(find.byType(TextField), 'Draft 42');
+      await tester.pump();
+      final editor = find.byType(EditableText);
+      final state = tester.state<EditableTextState>(editor);
+      final value = state.widget.controller.value;
+      expect(find.byType(UiKitView), findsOneWidget);
+      for (final data in const [
+        LiquidGlassThemeData(reduceTransparency: true),
+        LiquidGlassThemeData(mode: LiquidGlassMode.fallback),
+        _NativeTheme(),
+      ]) {
+        await tester.pumpWidget(host(child: input, glass: data));
+        await tester.pump();
+        expect(
+          find.byType(UiKitView),
+          data is _NativeTheme ? findsOneWidget : findsNothing,
+        );
+        expect(tester.state(editor), same(state));
+        expect(state.widget.controller.value, value);
+        expect(state.widget.focusNode.hasFocus, isTrue);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
   testWidgets(

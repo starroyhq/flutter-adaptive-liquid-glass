@@ -7,6 +7,60 @@ import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart
 import 'package:flutter_adaptive_liquid_glass/src/fallback_selection_track.dart';
 
 void main() {
+  testWidgets('the rich material mixes the backdrop behind the foreground', (
+    tester,
+  ) async {
+    Future<Color> center(Color background, {Widget? child}) async {
+      await tester.pumpWidget(
+        LiquidGlassMaterialCapabilitiesScope(
+          capabilities: const LiquidGlassMaterialCapabilities(
+            supportsBackdropFilter: true,
+          ),
+          child: _host(
+            background: background,
+            child: SizedBox(width: 160, height: 64, child: child),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      return (await _sample(tester)).center;
+    }
+
+    final black = await center(Colors.black);
+    final white = await center(Colors.white);
+    expect(black.computeLuminance(), lessThan(white.computeLuminance()));
+    expect((black.computeLuminance() + .05) / .05, greaterThanOrEqualTo(4.5));
+    final red = await center(
+      Colors.white,
+      child: const ColoredBox(color: Colors.red),
+    );
+    expect(red.toARGB32(), Colors.red.toARGB32());
+  });
+
+  testWidgets('shadow is visible outside the clip, but content stays inside', (
+    tester,
+  ) async {
+    for (final mode in [LiquidGlassMode.fallback, LiquidGlassMode.opaque]) {
+      await tester.pumpWidget(
+        _host(
+          mode: mode,
+          shadow: Colors.black,
+          child: const ColoredBox(
+            color: Colors.red,
+            child: SizedBox(width: 160, height: 64),
+          ),
+        ),
+      );
+      final pixels = await _sample(tester);
+      expect(pixels.center.toARGB32(), Colors.red.toARGB32());
+      expect(pixels.corner.toARGB32(), isNot(Colors.red.toARGB32()));
+      expect(
+        pixels.below.r,
+        mode == LiquidGlassMode.opaque ? equals(1.0) : lessThan(.95),
+      );
+    }
+  });
+
   testWidgets('planar surfaces block backdrop colors and stay bounded', (
     tester,
   ) async {
@@ -249,6 +303,7 @@ Widget _host({
   bool dark = false,
   Color background = Colors.white,
   Color? tint,
+  Color? shadow,
   ColorScheme? colors,
   bool highContrast = false,
   LiquidGlassMode mode = LiquidGlassMode.fallback,
@@ -267,7 +322,10 @@ Widget _host({
   home: MediaQuery(
     data: MediaQueryData(highContrast: highContrast),
     child: LiquidGlassTheme(
-      data: LiquidGlassThemeData(mode: mode),
+      data: LiquidGlassThemeData(
+        mode: mode,
+        colors: LiquidGlassColors(shadow: shadow),
+      ),
       child: Center(
         child: RepaintBoundary(
           key: _captureKey,
@@ -291,7 +349,9 @@ Widget _host({
   ),
 );
 
-Future<({Color center, Color outside})> _sample(WidgetTester tester) async {
+Future<({Color center, Color outside, Color below, Color corner})> _sample(
+  WidgetTester tester,
+) async {
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_captureKey),
   );
@@ -311,7 +371,12 @@ Future<({Color center, Color outside})> _sample(WidgetTester tester) async {
         );
       }
 
-      return (center: pixel(120, 80), outside: pixel(10, 10));
+      return (
+        center: pixel(120, 80),
+        outside: pixel(10, 10),
+        below: pixel(120, 113),
+        corner: pixel(41, 49),
+      );
     } finally {
       image.dispose();
     }

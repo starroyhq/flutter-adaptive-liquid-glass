@@ -210,10 +210,12 @@ default placements above.
 
 **Compare the system bars.** The [side-by-side screenshots](../doc/images/duo-uikit-comparison.webp)
 pair this example with a UIKit app using `UITabBarController`,
-`UINavigationController` and the same symbols. The two apps use different
-selection tints. On the iOS 27.1 simulator, the clock and status icon had
-the same bounds in all four layouts. The title, History, Appearance and
-Search glyphs differed by at most one pixel in the original 3× captures.
+`UINavigationController` and the same navigation symbols. The two apps use
+different selection tints. In the original 3× captures from the iOS 27.1
+simulator, the clock, status icon and Search glyph had the same bounds in
+all four layouts. With grayscale thresholds from 64 to 200 to account for
+antialiasing, the History and Appearance glyph edges differed by at most
+one pixel and the title edges by at most two pixels (⅔ pt).
 
 The [overflow example](../doc/images/duo-action-groups.webp) uses a separate
 configuration with two `leading` items (History and a star) and two `actions`

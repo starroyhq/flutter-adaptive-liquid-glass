@@ -5,6 +5,50 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
 
 void main() {
+  test('small is a standalone button size and fails explicitly on a group', () {
+    expect(
+      () => LiquidGlassButtonGroup(
+        size: LiquidGlassButtonSize.small,
+        actions: const [LiquidGlassAction(id: 'add', label: 'Add')],
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  testWidgets('bar groups keep 44-point icon targets and shared insets', (
+    tester,
+  ) async {
+    for (final count in [1, 2]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: LiquidGlassButtonGroup(
+                size: LiquidGlassButtonSize.bar,
+                actions: [
+                  for (var i = 0; i < count; i++)
+                    LiquidGlassAction(
+                      id: 'item$i',
+                      label: 'Item $i',
+                      icon: Icons.add,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.getSize(find.byType(LiquidGlassButtonGroup)),
+        Size(count == 1 ? 44 : 96, 44),
+      );
+      expect(
+        tester.getSize(find.byKey(const ValueKey('item0'))),
+        const Size.square(44),
+      );
+    }
+  });
+
   testWidgets(
     'adjacent actions share exactly one surface and preserve enabled state',
     (tester) async {

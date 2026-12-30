@@ -310,7 +310,7 @@ class _LiquidGlassMenuButtonState<T extends Object>
       iconSize: widget.iconSize,
       menuIndicator: widget.menuIndicator,
       sfSymbol: widget.sfSymbol,
-      semanticLabel: widget.semanticLabel ?? widget.label,
+      semanticLabel: _accessibleLabel,
       onPressed: widget.trigger == LiquidGlassMenuTrigger.longPress
           ? null
           : open,

@@ -19,14 +19,23 @@ class LiquidGlassButtonGroup extends StatelessWidget {
     required this.actions,
     this.size = LiquidGlassButtonSize.regular,
   }) : assert(actions.isNotEmpty),
-       assert(size != LiquidGlassButtonSize.small),
        assert(
          actions.map((action) => action.id).toSet().length == actions.length,
-       );
+       ) {
+    if (size == LiquidGlassButtonSize.small) {
+      throw ArgumentError.value(
+        size,
+        'size',
+        'Button groups support regular and bar sizes.',
+      );
+    }
+  }
 
   final List<LiquidGlassAction> actions;
 
-  /// [LiquidGlassButtonSize.bar] builds a navigation bar's 44-point capsule.
+  /// [LiquidGlassButtonSize.regular] uses 48-point targets and
+  /// [LiquidGlassButtonSize.bar] uses 44-point targets. The compact
+  /// [LiquidGlassButtonSize.small] is for standalone buttons only.
   final LiquidGlassButtonSize size;
 
   @override
@@ -142,6 +151,8 @@ class LiquidGlassButtonGroup extends StatelessWidget {
                                             action.iconPng == null) ||
                                         action.showLabel)
                                 ? 16
+                                : isBar
+                                ? 10
                                 : 12,
                             vertical: isBar ? 8 : 10,
                           ),

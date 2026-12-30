@@ -1129,7 +1129,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     add(frames)
   }
 
-  private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+  // A hosted simulator can take more than 10 seconds to answer one hit-point
+  // query. Expiring the outer waiter mid-query gives XCTest a null AX frame.
+  private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
     let hittable = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
     return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed

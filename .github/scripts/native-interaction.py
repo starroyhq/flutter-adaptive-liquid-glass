@@ -117,7 +117,7 @@ def require_complete_results(bundle, expected, suite):
     ]
 
 
-def run_suite(runtime, name, tests, bundle):
+def run_suite(runtime, name, tests, bundle, suite):
     device = simctl("create", name, DEVICE_TYPE, runtime, capture_output=True).stdout.strip()
     try:
         # Wait for this device's first-boot migration without enumerating the
@@ -132,7 +132,9 @@ def run_suite(runtime, name, tests, bundle):
             "-collect-test-diagnostics", "never",
             *(f"-only-testing:RunnerUITests/{test}" for test in sorted(tests)),
             "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGNING_ALLOWED=NO", "test-without-building",
-            cwd=IOS, timeout=1500,
+            # The 16 controls tests can exceed 25 minutes on hosted iOS 27
+            # simulators. Keep the shorter limit for the eight palette cases.
+            cwd=IOS, timeout=(40 if suite == "controls" else 25) * 60,
         )
     finally:
         try:
@@ -156,7 +158,7 @@ def main():
         name = f"Liquid Glass {suite} {os.environ['GITHUB_RUN_ID']} attempt {attempt}"
         bundle = results / f"attempt-{attempt}.xcresult"
         try:
-            run_suite(runtime, name, tests, bundle)
+            run_suite(runtime, name, tests, bundle, suite)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             if attempt == 2:
                 raise

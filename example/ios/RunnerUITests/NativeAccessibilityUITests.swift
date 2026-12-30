@@ -721,7 +721,10 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectText("Editor selection: quiet")
     expectText("Editor focus: true")
     editor.typeText("Still focused")
-    XCTAssertEqual(editor.value as? String, "Still focused")
+    // Flutter publishes the edited value to accessibility on a later frame.
+    // Do not tap the field again: the menu must have preserved input focus.
+    XCTAssertTrue(waitUntil(editor, "value == 'Still focused'"),
+                  "Expected the focused editor to receive the full text, got \(editor.value ?? "nil")")
   }
 
   func testNativeNavigationGroupsMenusAndBadges() throws {

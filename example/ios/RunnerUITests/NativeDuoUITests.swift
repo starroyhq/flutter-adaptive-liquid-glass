@@ -40,9 +40,18 @@ final class NativeDuoUITests: XCTestCase {
     XCTAssertTrue(waitFor {
       guard controls.allSatisfy(\.exists) else { return false }
       let window = self.app.windows.firstMatch.frame
-      guard controls.allSatisfy({ !$0.frame.isEmpty && window.intersects($0.frame) }),
-        vertical ? first.frame.maxY <= last.frame.minY : first.frame.maxX <= last.frame.minX
-      else { return false }
+      // During a display change the window can resize before the tabs move.
+      // XCTest cannot resolve hit points while Search overlaps the last tab.
+      guard controls.allSatisfy({ !$0.frame.isEmpty && window.contains($0.frame) }) else {
+        return false
+      }
+      if vertical {
+        guard first.frame.maxY <= last.frame.minY, last.frame.maxY <= search.frame.minY
+        else { return false }
+      } else {
+        guard first.frame.maxX <= last.frame.minX, last.frame.maxX <= search.frame.minX
+        else { return false }
+      }
       return controls.allSatisfy(\.isHittable)
     }, "Missing or misplaced system controls in \(name)")
     let frame = app.windows.firstMatch.frame
@@ -309,6 +318,24 @@ final class NativeDuoUITests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Appearance: dark"].waitForExistence(timeout: 10))
     checkBar(vertical: true, name: "cover-dark")
     XCTAssertTrue(app.buttons["Explore"].isSelected)
+    XCTAssertEqual(note.value as? String, "Keep this draft")
+
+    // The search sheet hides the native tabs. Pick a filtered result, then
+    // verify that the restored native selection matches the Flutter page.
+    app.buttons["Search"].tap()
+    let query = app.textFields["Find a section"]
+    XCTAssertTrue(query.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Today"].exists)
+    query.tap()
+    query.typeText("lib")
+    XCTAssertTrue(app.buttons["Today"].waitForNonExistence(timeout: 10))
+    let result = app.buttons["Library"]
+    XCTAssertTrue(waitFor { result.exists && result.isHittable })
+    XCTAssertFalse(result.isSelected)
+    result.tap()
+    XCTAssertTrue(app.buttons["Cancel"].waitForNonExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Library"].waitForExistence(timeout: 10))
+    XCTAssertTrue(waitFor { self.app.buttons["Library"].isSelected })
     XCTAssertEqual(note.value as? String, "Keep this draft")
   }
 }

@@ -1131,7 +1131,12 @@ final class NativeAccessibilityUITests: XCTestCase {
       NSPredicate(format: "label IN %@", labels)
     ).firstMatch
     if !close.waitForExistence(timeout: 3) {
-      close = app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+      let navigationClose = app.navigationBars.buttons.matching(
+        NSPredicate(format: "label IN %@", labels)
+      ).firstMatch
+      close = navigationClose.waitForExistence(timeout: 3)
+        ? navigationClose
+        : app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
     }
     XCTAssertTrue(close.waitForExistence(timeout: 10))
     XCTAssertTrue(close.wait(for: \.isHittable, toEqual: true, timeout: 10))

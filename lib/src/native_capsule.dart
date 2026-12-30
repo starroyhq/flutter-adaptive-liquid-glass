@@ -87,6 +87,7 @@ class NativeCapsule extends StatefulWidget {
     this.expand = false,
     this.menu,
     this.menuTriggerChild,
+    this.scrollViewportWidth = double.infinity,
   }) : assert(!standaloneIcon || (!grouped && items.length == 1)),
        assert(!loading || (!grouped && items.length == 1)),
        assert(!small || !grouped),
@@ -105,6 +106,10 @@ class NativeCapsule extends StatefulWidget {
 
   /// Flutter-painted content under a plain native menu button.
   final Widget? menuTriggerChild;
+
+  /// A navigation tray shares horizontal drags with its viewport when the
+  /// capsule's estimated or measured content width exceeds this limit.
+  final double scrollViewportWidth;
 
   /// A single icon-only button, with or without a long press, drawn as the
   /// standalone glass icon button: a semibold symbol, or a glyph bitmap
@@ -635,22 +640,20 @@ class _NativeCapsuleState extends State<NativeCapsule>
             // Give UIKit the initial touch for its press-and-drag gesture.
             if (menu.enabled)
               Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
-          ] else if (hasAnyItemMenu) ...[
-            if (hasEnabledItemMenu)
-              Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)
-            else ...[
-              if (widget.items.any((item) => item.onPressed != null))
-                Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-              if (widget.items.any((item) => item.onLongPress != null))
-                Factory<LongPressGestureRecognizer>(
-                  () => LongPressGestureRecognizer(),
-                ),
-            ],
+          ] else if (hasEnabledItemMenu &&
+              boxWidth <= widget.scrollViewportWidth) ...[
+            Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
           ] else ...[
-            Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-            if (widget.items.any((item) => item.onLongPress != null))
+            // A single UIKit view hosts the whole group. An eager recognizer
+            // on even one off-screen menu would trap every horizontal drag.
+            if (!hasAnyItemMenu ||
+                hasEnabledItemMenu ||
+                widget.items.any((item) => item.onPressed != null))
+              Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
+            if (hasEnabledItemMenu ||
+                widget.items.any((item) => item.onLongPress != null))
               Factory<LongPressGestureRecognizer>(
-                () => LongPressGestureRecognizer(),
+                LongPressGestureRecognizer.new,
               ),
           ],
         },

@@ -24,11 +24,13 @@ void main() {
   final calls = <int, List<MethodCall>>{};
   final params = <int, Map>{};
   final viewIds = <int>[];
+  var intrinsicWidth = 44.0;
 
   setUp(() {
     calls.clear();
     params.clear();
     viewIds.clear();
+    intrinsicWidth = 44;
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       (call) async {
@@ -46,7 +48,9 @@ void main() {
             MethodChannel('flutter_adaptive_liquid_glass/capsule/$viewId'),
             (call) async {
               calls[viewId]!.add(call);
-              return call.method == 'intrinsicSize' ? {'width': 44.0} : null;
+              return call.method == 'intrinsicSize'
+                  ? {'width': intrinsicWidth}
+                  : null;
             },
           );
         }
@@ -230,6 +234,164 @@ void main() {
           tester.getRect(find.byType(LiquidGlassNavigationBar)).height,
           64,
         );
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'a menu tray scrolls when crowded and restores native drag selection when it fits ($direction)',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.devicePixelRatio = 1;
+        final items = [
+          for (var i = 0; i < 4; i++)
+            LiquidGlassAction(
+              id: 'item-$i',
+              label: 'Item $i',
+              sfSymbol: 'plus',
+              onPressed: () {},
+            ),
+          LiquidGlassAction(
+            id: 'menu',
+            label: 'More',
+            sfSymbol: 'ellipsis',
+            menu: LiquidGlassNavigationMenu(
+              items: const [LiquidGlassMenuItem(value: 'save', label: 'Save')],
+              onSelected: (_) {},
+            ),
+          ),
+        ];
+        Future<void> resize(double width) async {
+          tester.view.physicalSize = Size(width, 844);
+          await tester.pumpWidget(
+            bar(
+              leading: const [],
+              actions: items,
+              width: width,
+              direction: direction,
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        Iterable<Type> recognizers() => tester
+            .widget<UiKitView>(find.byType(UiKitView))
+            .gestureRecognizers!
+            .map((factory) => factory.type);
+        await resize(600);
+        expect(recognizers(), [EagerGestureRecognizer]);
+        await resize(390);
+        expect(recognizers(), contains(TapGestureRecognizer));
+        expect(recognizers(), isNot(contains(EagerGestureRecognizer)));
+        final scroll = find.descendant(
+          of: find.byType(LiquidGlassNavigationBar),
+          matching: find.byType(Scrollable),
+        );
+        final position = tester.state<ScrollableState>(scroll).position;
+        expect(position.maxScrollExtent, greaterThan(44));
+        final sign = direction == TextDirection.ltr ? 1.0 : -1.0;
+        await tester.dragFrom(
+          tester.getCenter(scroll) + Offset(50 * sign, 0),
+          Offset(-130 * sign, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(position.pixels, closeTo(position.maxScrollExtent, .5));
+        await resize(600);
+        expect(recognizers(), [EagerGestureRecognizer]);
+        expect(viewIds, hasLength(1));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
+  testWidgets(
+    'the measured native menu width also participates in scroll arbitration',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      intrinsicWidth = 236;
+      await tester.pumpWidget(
+        bar(
+          width: 390,
+          leading: const [],
+          actions: [
+            LiquidGlassAction(
+              id: 'menu',
+              label: 'Sort',
+              menu: LiquidGlassNavigationMenu(
+                items: const [
+                  LiquidGlassMenuItem(value: 'date', label: 'Date'),
+                ],
+                onSelected: (_) {},
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final view = tester.widget<UiKitView>(find.byType(UiKitView));
+      expect(tester.getSize(find.byType(UiKitView)).width, 236);
+      expect(
+        view.gestureRecognizers!.map((factory) => factory.type),
+        contains(TapGestureRecognizer),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  testWidgets(
+    'the stand-in for a covered 44-point action group fits the native bounds',
+    (tester) async {
+      for (final badge in <String?>[null, '8']) {
+        await tester.pumpWidget(
+          bar(
+            leading: const [],
+            actions: [
+              for (var i = 0; i < 2; i++)
+                LiquidGlassAction(
+                  id: 'a$i',
+                  label: 'Action $i',
+                  icon: Icons.edit,
+                  sfSymbol: 'pencil',
+                  badge: badge,
+                  onPressed: () {},
+                ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        final native = tester.getRect(find.byType(UiKitView));
+        expect(native.size, const Size(96, 44));
+        final route = ModalRoute.of(
+          tester.element(find.byType(LiquidGlassNavigationBar)),
+        )!;
+        final token = Object();
+        try {
+          nativeRouteCoverage.retain(token, [route]);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final surface = find.byType(LiquidGlassSurface);
+          expect(surface, findsOneWidget);
+          expect(
+            tester.getTopLeft(surface).dx,
+            greaterThanOrEqualTo(native.left - .1),
+          );
+          expect(
+            tester.getBottomRight(surface).dx,
+            lessThanOrEqualTo(native.right + .1),
+          );
+          expect(
+            tester.getBottomRight(surface).dy,
+            lessThanOrEqualTo(native.bottom + .1),
+          );
+        } finally {
+          nativeRouteCoverage.release(token);
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(LiquidGlassSurface), findsNothing);
       }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),

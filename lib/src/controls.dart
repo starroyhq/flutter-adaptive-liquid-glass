@@ -324,6 +324,9 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
             enabled: onChanged != null,
             color: glassColors.accent ?? Theme.of(context).colorScheme.primary,
             onValueChanged: (index) {
+              // A queued UIKit choice can arrive after the route lost focus.
+              // The bridge still reconciles it to the controlled selection.
+              if (!LiquidGlassFeedback.canInteract(context)) return;
               if (index >= 0 && index < segments.length) {
                 onChanged?.call(segments[index].value);
               }

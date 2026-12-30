@@ -10,6 +10,7 @@ import 'fallback_selection_track.dart';
 import 'feedback.dart';
 import 'menu.dart';
 import 'menu_data.dart';
+import 'native_button_layout.dart';
 import 'native_capsule.dart';
 import 'native_fallback_report.dart';
 import 'native_tab_bar.dart';
@@ -114,6 +115,7 @@ class LiquidGlassTabBar extends StatelessWidget {
               glassTheme.colors.accent ??
               Theme.of(context).colorScheme.primary,
           onTabSelected: (index) {
+            if (!LiquidGlassFeedback.canInteract(context)) return;
             if (index >= 0 && index < items.length) onSelected(index);
           },
         ),
@@ -157,26 +159,46 @@ class LiquidGlassTabBar extends StatelessWidget {
       ),
     );
     final action = trailingAction;
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      child: action == null
-          ? tabs
-          : Row(
-              children: [
-                Expanded(child: tabs),
-                const SizedBox(width: 10),
-                _TrailingTab(action: action),
-              ],
-            ),
+    if (action == null) {
+      return SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: tabs,
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final insets = MediaQuery.paddingOf(context);
+        final left = insets.left < 12 ? 12.0 : insets.left;
+        final right = insets.right < 12 ? 12.0 : insets.right;
+        // Save space on the margins, gap and separate action before taking
+        // it from the tabs. Five 48-point tabs and search then fit in 320.
+        final needed = left + right + items.length * 48 + 2 * 6 + 10 + 64;
+        final compact = constraints.maxWidth < needed;
+        return SafeArea(
+          top: false,
+          minimum: EdgeInsets.symmetric(
+            horizontal: compact ? 4 : 12,
+            vertical: 8,
+          ),
+          child: Row(
+            children: [
+              Expanded(child: tabs),
+              SizedBox(width: compact ? 8 : 10),
+              _TrailingTab(action: action, diameter: compact ? 52 : 64),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-/// The round button after the fallback tab capsule, as tall as the capsule.
+/// The round button after the fallback tab capsule.
 class _TrailingTab extends StatelessWidget {
-  const _TrailingTab({required this.action});
+  const _TrailingTab({required this.action, required this.diameter});
   final LiquidGlassAction action;
+  final double diameter;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +209,13 @@ class _TrailingTab extends StatelessWidget {
       enabled: onPressed != null,
       label: action.label,
       excludeSemantics: true,
-      onTap: onPressed,
+      onTap: onPressed == null
+          ? null
+          : () {
+              if (!LiquidGlassFeedback.canInteract(context)) return;
+              LiquidGlassFeedback.tap(context);
+              onPressed();
+            },
       child: Opacity(
         opacity: onPressed == null ? .48 : 1,
         child: LiquidGlassSurface(
@@ -204,8 +232,7 @@ class _TrailingTab extends StatelessWidget {
                       onPressed();
                     },
               child: SizedBox.square(
-                // The capsule's 52-point items plus its 6-point padding.
-                dimension: 64,
+                dimension: diameter,
                 child: Icon(
                   action.icon ?? Icons.search,
                   size: 24,
@@ -342,8 +369,7 @@ class LiquidGlassNavigationBar extends StatelessWidget
   });
   final String title;
 
-  /// A second line under the title, such as the context of the page. On
-  /// iOS 26 it is the navigation item's own subtitle.
+  /// A second line under the title, such as the context of the page.
   final String? subtitle;
   final List<LiquidGlassAction> leading;
   final List<LiquidGlassAction> actions;
@@ -398,6 +424,7 @@ class LiquidGlassNavigationBar extends StatelessWidget
                           child: _NativeNavigationTray(
                             actions: items,
                             foregroundColor: foreground,
+                            viewportWidth: sideWidth,
                           ),
                         ),
                       );
@@ -717,10 +744,12 @@ class _NativeNavigationTray extends StatefulWidget {
   const _NativeNavigationTray({
     required this.actions,
     required this.foregroundColor,
+    required this.viewportWidth,
   });
 
   final List<LiquidGlassAction> actions;
   final Color foregroundColor;
+  final double viewportWidth;
 
   @override
   State<_NativeNavigationTray> createState() => _NativeNavigationTrayState();
@@ -779,9 +808,20 @@ class _NativeNavigationTrayState extends State<_NativeNavigationTray> {
     final single = widget.actions.length == 1;
     final standaloneIcon = single && !_showsTitle(widget.actions.single);
     return NativeCoverFallback(
-      fallback: (_) => _FallbackNavigationTray(items: widget.actions),
+      // The inert stand-in is drawn inside a 44-point native tray. Its
+      // interactive Flutter counterpart normally uses 48-point targets.
+      fallback: (_) => SizedBox(
+        height: NativeButtonLayout.barHeight,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: MediaQuery.withNoTextScaling(
+            child: _FallbackNavigationTray(items: widget.actions),
+          ),
+        ),
+      ),
       child: NativeCapsule(
         bar: true,
+        scrollViewportWidth: widget.viewportWidth,
         grouped: !single,
         standaloneIcon: standaloneIcon,
         foregroundColor: widget.foregroundColor,

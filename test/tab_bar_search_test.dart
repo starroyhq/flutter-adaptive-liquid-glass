@@ -16,6 +16,57 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('five tabs and search stay tappable in a narrow local layout', (
+    tester,
+  ) async {
+    for (final direction in TextDirection.values) {
+      for (final width in [320.0, 390.0]) {
+        final selections = <int>[];
+        var searches = 0;
+        await tester.pumpWidget(
+          _host(
+            Scaffold(
+              body: Center(
+                child: Directionality(
+                  textDirection: direction,
+                  child: SizedBox(
+                    width: width,
+                    child: LiquidGlassTabBar(
+                      items: [
+                        for (var i = 0; i < 5; i++)
+                          LiquidGlassTabItem(label: 'T$i', icon: Icons.folder),
+                      ],
+                      selectedIndex: 0,
+                      onSelected: selections.add,
+                      trailingAction: LiquidGlassAction(
+                        id: 'find',
+                        label: 'Search',
+                        onPressed: () => searches++,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 5; i++) {
+          final item = find.bySemanticsLabel('T$i');
+          expect(tester.getSize(item).width, greaterThanOrEqualTo(48));
+          await tester.tap(item);
+          await tester.pumpAndSettle();
+        }
+        final search = find.bySemanticsLabel('Search');
+        expect(tester.getSize(search), Size.square(width == 320 ? 52 : 64));
+        await tester.tap(search);
+        await tester.pumpAndSettle();
+        expect(searches, 1);
+        expect(selections, [0, 1, 2, 3, 4]);
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
   testWidgets('a trailing action sits after the tabs and keeps the tab', (
     tester,
   ) async {

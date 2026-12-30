@@ -106,12 +106,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
       _invoke('updateBadges', badges);
     }
     if (oldWidget.currentIndex != widget.currentIndex) {
-      if (_lastNativeSelectedIndex == widget.currentIndex) {
-        // The native bar selected this tab itself.
-        _lastNativeSelectedIndex = null;
-      } else {
+      // Only the current frame can adopt a native choice.
+      if (_lastNativeSelectedIndex != widget.currentIndex) {
         _invoke('setSelectedIndex', widget.currentIndex);
       }
+      _lastNativeSelectedIndex = null;
     }
   }
 
@@ -132,6 +131,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   Future<void> _preparePayloads() async {
     final request = ++_payloadRequest;
+    _lastNativeSelectedIndex = null;
     Future<Map<String, Object?>> payload(NativeTabItem item) async {
       final symbol = item.symbol, icon = item.icon;
       if (symbol != null || icon == null) {
@@ -162,7 +162,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     setState(() {
       _tabs = tabs;
       _action = actionPayload;
-      ++_payloadVersion;
+      _payloadVersion = request;
     });
   }
 
@@ -175,8 +175,10 @@ class _NativeTabBarState extends State<NativeTabBar> {
     );
   }
 
-  Future<void> _handle(MethodCall call) async {
-    if (!mounted) return;
+  Future<void> _handle(MethodCall call, int version) async {
+    // The previous bar can still be visible while the new bitmaps are drawn.
+    // Its numeric indices refer to the previous list of tabs.
+    if (!mounted || version != _payloadRequest) return;
     switch (call.method) {
       case 'tabSelected':
         final index = call.arguments;
@@ -185,9 +187,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
         widget.onTabSelected(index);
         // Revert the native selection when the parent did not adopt it.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || widget.currentIndex == index) return;
+          if (!mounted || _lastNativeSelectedIndex != index) return;
           _lastNativeSelectedIndex = null;
-          _invoke('setSelectedIndex', widget.currentIndex);
+          if (widget.currentIndex != index) {
+            _invoke('setSelectedIndex', widget.currentIndex);
+          }
         });
         WidgetsBinding.instance.ensureVisualUpdate();
       case 'actionPressed':
@@ -197,11 +201,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
     }
   }
 
-  void _created(int id) {
-    if (!mounted) return;
+  void _created(int id, int version) {
+    if (!mounted || version != _payloadRequest) return;
     _channel?.setMethodCallHandler(null);
     final channel = MethodChannel('${NativeTabBar.viewType}/$id');
-    channel.setMethodCallHandler(_handle);
+    channel.setMethodCallHandler((call) => _handle(call, version));
     _channel = channel;
     // The selection or the route may have changed since the view was created.
     _invoke('setSelectedIndex', widget.currentIndex);
@@ -235,19 +239,22 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   Widget _buildBar(BuildContext context, BoxConstraints constraints) {
     final tabs = _tabs, action = _action, route = _routeState!;
+    final version = _payloadVersion;
+    final width = constraints.hasBoundedWidth
+        ? constraints.maxWidth
+        : MediaQuery.sizeOf(context).width;
+    const height = NativeTabBar.height + NativeTabBar.glassOverflow;
     if (tabs == null || (widget.action != null && action == null)) {
-      return const SizedBox();
+      return SizedBox(width: width, height: height);
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return SizedBox(
-      width: constraints.hasBoundedWidth
-          ? constraints.maxWidth
-          : MediaQuery.sizeOf(context).width,
-      height: NativeTabBar.height + NativeTabBar.glassOverflow,
+      width: width,
+      height: height,
       child: UiKitView(
         key: ValueKey(
-          Object.hash(_payloadVersion, widget.selectedItemColor, dark, rtl),
+          Object.hash(version, widget.selectedItemColor, dark, rtl),
         ),
         viewType: NativeTabBar.viewType,
         creationParams: {
@@ -269,7 +276,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
           'popupOwner': route.popupOwner,
         },
         creationParamsCodec: const StandardMessageCodec(),
-        onPlatformViewCreated: _created,
+        onPlatformViewCreated: (id) => _created(id, version),
         gestureRecognizers: {
           Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
         },

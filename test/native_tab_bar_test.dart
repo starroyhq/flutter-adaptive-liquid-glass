@@ -130,9 +130,12 @@ void main() {
         action: LiquidGlassAction(id: 'find', label: 'Find', onPressed: () {}),
       ),
     );
-    // Like the previous provider, the first frame waits for the tab payloads.
+    // Icon preparation must not move the body on the following frame.
     expect(find.byType(UiKitView), findsNothing);
+    final first = tester.getRect(find.byType(LiquidGlassTabBar));
+    expect(first.height, 92);
     await tester.pump();
+    expect(tester.getRect(find.byType(LiquidGlassTabBar)), first);
     final params = views[last]!;
     final tabs = [for (final tab in params['tabs'] as List) tab as Map];
     expect([for (final tab in tabs) tab['label']], ['Alpha', 'Beta', 'Gamma']);
@@ -195,6 +198,69 @@ void main() {
     expect(sent(id, 'setSelectedIndex'), isEmpty);
     await tester.pump();
     expect(sent(id, 'setSelectedIndex'), [0]);
+  }, variant: _ios);
+
+  testWidgets('a reselected tab does not swallow a later programmatic update', (
+    tester,
+  ) async {
+    await tester.pumpWidget(host());
+    await tester.pump();
+    calls[last]!.clear();
+    await send('tabSelected', 0);
+    await tester.pump();
+    await tester.pumpWidget(host(selected: 1));
+    await tester.pumpWidget(host(selected: 0));
+    expect(sent(last, 'setSelectedIndex'), [1, 0]);
+  }, variant: _ios);
+
+  testWidgets('selection arriving during a dialog or inactivity is reverted', (
+    tester,
+  ) async {
+    final values = <int>[];
+    await tester.pumpWidget(host(onSelected: values.add));
+    await tester.pumpAndSettle();
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    showDialog<void>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => const AlertDialog(title: Text('Cover')),
+    );
+    await tester.pumpAndSettle();
+    await send('tabSelected', 1);
+    await tester.pump();
+    expect(values, isEmpty);
+    expect(sent(last, 'setSelectedIndex'), [0, 0]);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    try {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await send('tabSelected', 2);
+      await tester.pump();
+      expect(values, isEmpty);
+      expect(sent(last, 'setSelectedIndex'), [0, 0, 0]);
+    } finally {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    await send('tabSelected', 2);
+    expect(values, [2]);
+  }, variant: _ios);
+
+  testWidgets('an old bar cannot select a tab while new items are prepared', (
+    tester,
+  ) async {
+    final values = <int>[];
+    await tester.pumpWidget(host(onSelected: values.add));
+    await tester.pumpAndSettle();
+    final original = last;
+    await tester.pumpWidget(
+      host(items: _items.reversed.toList(), onSelected: values.add),
+    );
+    expect(last, original);
+    await send('tabSelected', 2);
+    expect(values, isEmpty);
+    await tester.pumpAndSettle();
+    expect(last, isNot(original));
+    await send('tabSelected', 1);
+    expect(values, [1]);
   }, variant: _ios);
 
   testWidgets('updates badges in place and recreates the bar for new tabs', (

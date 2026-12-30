@@ -16,6 +16,24 @@ Future<void> tapText(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('the RTL probe respects the physical system bar edge', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(466, 678);
+    addTearDown(tester.view.reset);
+    for (final left in [false, true]) {
+      tester.view.padding = tester.view.viewPadding = left
+          ? const FakeViewPadding(left: 84)
+          : const FakeViewPadding(right: 84);
+      await tester.pumpWidget(const NativeRtlProbeApp());
+      await tester.pumpAndSettle();
+      final content = tester.getRect(find.text('Tab: 0'));
+      expect(content.left, left ? 104 : 20);
+      expect(content.right, left ? 446 : 362);
+    }
+  });
+
   testWidgets('the crowded navigation probe scrolls to the bookmark submenu', (
     tester,
   ) async {

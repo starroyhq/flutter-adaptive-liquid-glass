@@ -26,8 +26,7 @@ class _ControlsPageState extends State<_ControlsPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      extendBody: true,
+    return LiquidGlassAdaptiveTabScaffold(
       appBar: LiquidGlassNavigationBar(
         title: 'Library',
         leading: [
@@ -130,7 +129,7 @@ class _ControlsPageState extends State<_ControlsPage> {
           ),
         ],
       ),
-      bottomNavigationBar: LiquidGlassTabBar(
+      tabBar: LiquidGlassTabBar(
         items: const [
           LiquidGlassTabItem(
             label: 'Home',

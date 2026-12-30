@@ -38,6 +38,7 @@ class _NativeNavigationProbePageState extends State<NativeNavigationProbePage> {
 
   int _edits = 0;
   bool _rtl = false;
+  bool _crowded = false;
   String? _badge = '3';
   String _display = 'list';
   String _bookmark = 'none';
@@ -83,6 +84,19 @@ class _NativeNavigationProbePageState extends State<NativeNavigationProbePage> {
           ),
         ],
         actions: [
+          if (_crowded)
+            for (final (name, icon, symbol) in const [
+              ('Add', Icons.add, 'plus'),
+              ('Duplicate', Icons.copy, 'doc.on.doc'),
+              ('Favorite', Icons.star, 'star'),
+            ])
+              LiquidGlassAction(
+                id: 'nav-probe-${name.toLowerCase()}',
+                label: name,
+                icon: icon,
+                sfSymbol: symbol,
+                onPressed: () => setState(() => _edits++),
+              ),
           LiquidGlassAction(
             id: 'nav-probe-display',
             label: 'Display options',
@@ -136,6 +150,10 @@ class _NativeNavigationProbePageState extends State<NativeNavigationProbePage> {
                   TextButton(
                     onPressed: () => setState(() => _rtl = !_rtl),
                     child: const Text('Switch direction'),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _crowded = !_crowded),
+                    child: Text(_crowded ? 'Remove actions' : 'Add actions'),
                   ),
                 ],
               ),

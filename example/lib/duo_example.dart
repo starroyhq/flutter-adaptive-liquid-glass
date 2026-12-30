@@ -48,6 +48,36 @@ class _DuoExampleState extends State<DuoExample> {
     super.dispose();
   }
 
+  Future<void> _search(BuildContext context) async {
+    var query = '';
+    final match = await showLiquidGlassSheet<int>(
+      context: context,
+      fitContent: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(16),
+          children: [
+            LiquidGlassSearchField(
+              hintText: 'Find a section',
+              showCancelButton: true,
+              onCancelled: () => Navigator.pop(context),
+              onChanged: (value) => update(() => query = value.toLowerCase()),
+            ),
+            for (final (index, tab) in _tabs.indexed)
+              if (tab.label.toLowerCase().contains(query))
+                ListTile(
+                  leading: Icon(tab.icon),
+                  title: Text(tab.label),
+                  onTap: () => Navigator.pop(context, index),
+                ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && match != null) setState(() => _selected = match);
+  }
+
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -65,9 +95,10 @@ class _DuoExampleState extends State<DuoExample> {
     home: Builder(
       builder: (context) {
         final geometry = LiquidGlassWindowGeometry.of(context);
+        final keyboard = MediaQuery.viewInsetsOf(context).bottom;
         final appBar = LiquidGlassNavigationBar(
           title: 'Field notes',
-          actions: [
+          leading: [
             LiquidGlassAction(
               id: 'duo-history',
               label: 'History',
@@ -75,6 +106,8 @@ class _DuoExampleState extends State<DuoExample> {
               sfSymbol: 'clock.arrow.circlepath',
               onPressed: () => setState(() => _visits++),
             ),
+          ],
+          actions: [
             LiquidGlassAction(
               id: 'duo-theme',
               label: 'Appearance',
@@ -127,29 +160,39 @@ class _DuoExampleState extends State<DuoExample> {
             items: _tabs,
             selectedIndex: _selected,
             onSelected: (index) => setState(() => _selected = index),
+            trailingAction: LiquidGlassAction(
+              id: 'duo-search',
+              label: 'Search',
+              onPressed: () => _search(context),
+            ),
           ),
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Convert window panes to body coordinates. The scaffold has
-                // already consumed the system bar and the keyboard insets.
-                final origin = Offset(
-                  geometry.safeArea.left,
-                  geometry.safeArea.top + appBar.preferredSize.height,
-                );
-                final viewport = Offset.zero & constraints.biggest;
-                Rect local(Rect pane) =>
-                    pane.shift(-origin).intersect(viewport);
-                final leading = geometry.subScreenFor(
-                  textDirection: Directionality.of(context),
-                );
-                final editor = local(leading);
-                final other = geometry.subScreens
-                    .where((p) => p != leading)
-                    .map(local)
-                    .where((p) => !p.isEmpty)
-                    .firstOrNull;
-                return Stack(
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              // The extended body ends at the window or keyboard edge.
+              // Its measured height accounts for the actual heading, even
+              // when the navigation controls share the status row.
+              final padding = MediaQuery.paddingOf(context);
+              final origin = Offset(
+                geometry.safeArea.left,
+                geometry.size.height -
+                    keyboard -
+                    constraints.maxHeight +
+                    padding.top,
+              );
+              final viewport =
+                  Offset.zero & padding.deflateSize(constraints.biggest);
+              Rect local(Rect pane) => pane.shift(-origin).intersect(viewport);
+              final leading = geometry.subScreenFor(
+                textDirection: Directionality.of(context),
+              );
+              final editor = local(leading);
+              final other = geometry.subScreens
+                  .where((p) => p != leading)
+                  .map(local)
+                  .where((p) => !p.isEmpty)
+                  .firstOrNull;
+              return SafeArea(
+                child: Stack(
                   children: [
                     Positioned.fromRect(
                       rect: editor.isEmpty ? viewport : editor,
@@ -206,9 +249,9 @@ class _DuoExampleState extends State<DuoExample> {
                         ),
                       ),
                   ],
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         );
       },

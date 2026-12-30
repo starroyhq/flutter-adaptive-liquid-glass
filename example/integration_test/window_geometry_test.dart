@@ -30,7 +30,9 @@ void main() {
       for (var attempt = 0; attempt < 80; attempt++) {
         if (observed?.horizontalSizeClass != null &&
             observed?.verticalSizeClass != null &&
-            (!expectDuoOuterScreen || observed?.verticalBarEdge != null)) {
+            (!expectDuoOuterScreen ||
+                observed?.verticalBarEdge != null &&
+                    observed?.topBarFrame != null)) {
           break;
         }
         await tester.pump(const Duration(milliseconds: 100));
@@ -47,12 +49,23 @@ void main() {
           LiquidGlassWindowSizeClass.compact,
         );
         expect(geometry.verticalBarEdge, isNotNull);
+        final guide = geometry.topBarFrame!;
+        expect(guide.height, 48);
+        expect(guide.left, greaterThanOrEqualTo(geometry.safeArea.left));
+        expect(
+          guide.right,
+          lessThanOrEqualTo(geometry.size.width - geometry.safeArea.right),
+        );
+        for (final obstruction in geometry.activeOcclusions) {
+          expect(guide.overlaps(obstruction.bounds), isFalse);
+        }
       }
       debugPrint(
         'UIKit geometry: ${geometry.size.width}×${geometry.size.height}, '
         '${geometry.horizontalSizeClass?.name}/'
         '${geometry.verticalSizeClass?.name}, '
         'vertical edge ${geometry.verticalBarEdge?.name}, '
+        'top bar ${geometry.topBarFrame}, '
         'reserved regions ${geometry.reservedRegions.length}',
       );
       await tester.pumpWidget(const SizedBox.shrink());
@@ -104,8 +117,15 @@ void main() {
         tester.element(find.text('Collection')),
       );
       expect(headingGeometry.verticalBarEdge, isNotNull);
+      final heading = tester.getRect(find.text('Collection'));
+      expect(
+        heading.center.dy,
+        closeTo(headingGeometry.topBarFrame!.center.dy, 0.5),
+      );
       final bar = tester.getRect(nativeBar);
       final content = tester.getRect(find.byKey(body));
+      expect(heading.overlaps(bar), isFalse);
+      expect(heading.bottom, lessThanOrEqualTo(content.top));
       final padding = MediaQuery.viewPaddingOf(
         tester.element(find.byType(Scaffold)),
       );

@@ -1,11 +1,71 @@
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
 import 'package:flutter_adaptive_liquid_glass_example/duo_example.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'a shared status row keeps the same fold boundary with the keyboard open',
+    (tester) async {
+      const geometry = MethodChannel(
+        'flutter_adaptive_liquid_glass/window-geometry',
+      );
+      const hinge = MethodChannel('flutter_adaptive_liquid_glass/hinge');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      for (final channel in [geometry, hinge]) {
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(669, 951);
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+        top: 82,
+        bottom: 34,
+      );
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const DuoExample());
+      await tester.pumpAndSettle();
+      final page = find.byType(ListView);
+      expect(tester.getRect(page).top, 146);
+      await messenger.handlePlatformMessage(
+        geometry.name,
+        const StandardMethodCodec().encodeSuccessEnvelope({
+          'width': 669,
+          'height': 951,
+          'topBarFrame': {'x': 16, 'y': 24, 'width': 509, 'height': 48},
+          'reservedRegions': [
+            {
+              'x': 0,
+              'y': 455.5,
+              'width': 669,
+              'height': 40,
+              'kind': 'division',
+              'active': true,
+            },
+          ],
+        }),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(page), const Rect.fromLTRB(0, 82, 669, 455.5));
+      await tester.enterText(find.byType(TextField), 'Folded note');
+      tester.view.padding = const FakeViewPadding(top: 82);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 315);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(page), const Rect.fromLTRB(0, 82, 669, 455.5));
+      expect(
+        tester.getRect(find.text('History visits: 0')).top,
+        greaterThan(495.5),
+      );
+      expect(find.text('Folded note'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   testWidgets('the editor keeps its draft clear of either fold axis', (
     tester,
   ) async {
@@ -63,6 +123,11 @@ void main() {
     await tester.pumpWidget(const DuoExample());
     await tester.pumpAndSettle();
     expect(find.text('Placement: bottom'), findsOneWidget);
+    final heading = tester.widget<LiquidGlassNavigationBar>(
+      find.byType(LiquidGlassNavigationBar),
+    );
+    expect(heading.leading.single.id, 'duo-history');
+    expect(heading.actions.single.id, 'duo-theme');
     expect(find.bySemanticsLabel('History visits: 0'), findsOneWidget);
     expect(find.byType(LiquidGlassAdaptiveTabScaffold), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('History'));
@@ -87,5 +152,33 @@ void main() {
       ThemeMode.dark,
     );
     expect(find.text('A note'), findsOneWidget);
+  });
+
+  testWidgets('section search only changes tabs when a result is chosen', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const DuoExample());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Keep this draft');
+    final search = find.bySemanticsLabel('Search');
+    expect(
+      tester.getRect(search).left,
+      greaterThan(tester.getRect(find.bySemanticsLabel('Profile')).right),
+    );
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Explore'), findsNWidgets(2));
+    await tester.tap(search);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(LiquidGlassSearchField), 'lib');
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsOneWidget);
+    await tester.tap(find.byType(ListTile));
+    await tester.pumpAndSettle();
+    expect(find.text('Library'), findsNWidgets(2));
+    expect(find.text('Keep this draft'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

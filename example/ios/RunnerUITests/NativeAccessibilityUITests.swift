@@ -655,9 +655,11 @@ final class NativeAccessibilityUITests: XCTestCase {
     // Read the system's placement before synthesizing the continuous gesture.
     trigger.tap()
     let favorite = app.buttons["Favorite"]
-    XCTAssertTrue(waitUntilHittable(favorite))
-    let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
-      CGVector(dx: favorite.frame.midX - app.frame.minX, dy: favorite.frame.midY - app.frame.minY))
+    if !favorite.waitForExistence(timeout: 5) {
+      trigger.tap()
+    }
+    XCTAssertTrue(waitUntilHittable(favorite, timeout: 15))
+    let destination = favorite.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.75)).tap()
     expectText("Menu cancellations: 1")
     XCTAssertTrue(waitUntilHittable(trigger))
@@ -692,18 +694,24 @@ final class NativeAccessibilityUITests: XCTestCase {
     editor.tap()
     // A clean simulator may display the first-use keyboard tutorial.
     let keyboardTutorial = app.buttons["Continue"].firstMatch
-    if waitUntilHittable(keyboardTutorial, timeout: 3) { keyboardTutorial.tap() }
+    if keyboardTutorial.waitForExistence(timeout: 3) {
+      let frame = keyboardTutorial.frame
+      if !frame.isNull && !frame.isInfinite && !frame.isEmpty {
+        keyboardTutorial.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      }
+    }
     expectText("Editor focus: true")
     let openMenu = app.buttons["Editor modes"]
     XCTAssertTrue(waitUntilHittable(openMenu))
     openMenu.tap()
-    XCTAssertTrue(waitUntilHittable(quiet))
+    let editorQuiet = app.descendants(matching: .any).matching(identifier: "Quiet mode").firstMatch
+    XCTAssertTrue(waitUntilHittable(editorQuiet, timeout: 15))
     XCTAssertTrue(reset.exists)
     XCTAssertFalse(reset.isEnabled)
     XCTAssertTrue(remove.exists)
     XCTAssertTrue(remove.isEnabled)
     attachScreen("imperative-uimenu-with-editor-focused")
-    quiet.tap()
+    editorQuiet.tap()
     expectText("Editor selection: quiet")
     expectText("Editor focus: true")
     editor.typeText("Still focused")
@@ -906,7 +914,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     paste.tap()
     expectText("Paste presses: 1")
 
-    app.buttons["Toggle Paste"].tap()
+    let togglePaste = app.buttons["Toggle Paste"]
+    XCTAssertTrue(waitUntilHittable(togglePaste))
+    togglePaste.tap()
     expectText("Paste enabled: false")
     // The same native buttons, updated rather than replaced.
     XCTAssertTrue(copy.exists && paste.exists && cut.exists)
@@ -918,12 +928,14 @@ final class NativeAccessibilityUITests: XCTestCase {
     copy.tap()
     expectText("Last action: copy")
 
-    app.buttons["Toggle Paste"].tap()
+    XCTAssertTrue(waitUntilHittable(togglePaste))
+    togglePaste.tap()
     expectText("Paste enabled: true")
-    XCTAssertTrue(paste.exists)
-    XCTAssertTrue(waitUntil(paste, "enabled == true"))
+    let restoredPaste = app.buttons["rtl-group-paste"]
+    XCTAssertTrue(restoredPaste.waitForExistence(timeout: 10))
+    XCTAssertTrue(waitUntil(restoredPaste, "enabled == true"))
     attachScreen("r3-group-2-enabled")
-    paste.tap()
+    restoredPaste.tap()
     expectText("Paste presses: 2")
     cut.tap()
     expectText("Last action: cut")

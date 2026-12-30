@@ -1,3 +1,15 @@
+## 0.11.1
+
+- `LiquidGlassNavigationBar` lays out its leading actions, centered heading,
+  and trailing actions inside the system side margins (`16` or `20` points on
+  iOS) around `44`-point native UIKit Liquid Glass buttons and shared capsules,
+  adding `LiquidGlassButtonSize.bar` (`LiquidGlassButtonGroup.size`) and
+  in-capsule `badge`, `iconPng`, and per-item `LiquidGlassNavigationMenu`
+  support. This prevents iOS 26 / 27.2 `UINavigationBar` from pinning the
+  leading button flush against the screen edge during and after Flutter page
+  transitions, and keeps long-press actions and large text scales on the
+  native path.
+
 ## 0.11.0
 
 - `LiquidGlassButton` gains `expand` to fill a bounded width horizontally while

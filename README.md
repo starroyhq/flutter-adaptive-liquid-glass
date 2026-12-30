@@ -1017,15 +1017,17 @@ visible. Without a package popup, the guard has no effect. For other custom
 overlays that must cover a native control, hide that control while the overlay
 is on screen. Verify overlapping layouts on iOS hardware.
 
-`LiquidGlassNavigationBar` uses one UIKit glass group per side on iOS 26+,
-including for mixed text and icon items. UIKit can collapse a group when
-space is limited. Use distinct action IDs across the bar. An action can use
-an SF Symbol, a PNG (`iconPng`), or a Flutter glyph rasterized for UIKit.
-The `badge` is a string label, with an empty string showing a dot and
-`null` clearing it. A `LiquidGlassNavigationMenu` provides a data-driven
-menu and selection callback on an action. Flutter handles the title and
-actions for long-press actions or large text. Disabled actions remain
-mounted as the bar updates. [UIKit navigation bar](https://developer.apple.com/documentation/UIKit/customizing-your-app-s-navigation-bar)
+`LiquidGlassNavigationBar` lays out its leading actions, centered title and
+optional subtitle, and trailing actions inside the system's 16- or 20-point
+iOS side margins around 44-point native Liquid Glass bar buttons and shared
+capsules (`LiquidGlassButtonSize.bar`), so the bar tracks its page across
+every transition and back swipe without iOS 26 / 27.2 `UINavigationBar` pinning
+leading buttons to the screen edge. Use distinct action IDs across the bar. An
+action can use an SF Symbol, a PNG (`iconPng`), or a Flutter glyph rasterized
+for UIKit; `badge` renders inside the button's bounds (with `""` showing a dot
+and `null` clearing it), `LiquidGlassNavigationMenu` opens a per-item UIKit
+menu, and long-press actions and disabled items update or trigger natively
+without falling back.
 
 ## Performance
 

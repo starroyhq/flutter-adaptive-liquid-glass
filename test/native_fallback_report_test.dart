@@ -60,25 +60,27 @@ void main() {
   }
 
   testReports('each reason prints once per process', (tester) async {
-    for (final title in ['Inbox', 'Sent', 'Drafts']) {
+    for (final id in ['one', 'two', 'three']) {
       await tester.pumpWidget(
         _host(
-          LiquidGlassNavigationBar(
-            title: title,
-            actions: [
-              LiquidGlassAction(
-                id: 'a',
-                label: 'Options',
-                sfSymbol: 'plus',
-                onLongPress: () {},
-              ),
-            ],
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: LiquidGlassButtonGroup(
+              actions: [
+                LiquidGlassAction(
+                  id: id,
+                  label: 'Options',
+                  sfSymbol: 'plus',
+                  onPressed: () {},
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
     expect(printed, hasLength(1));
-    expect(printed.single, contains('onLongPress'));
+    expect(printed.single, contains('LiquidGlassButtonGroup'));
 
     // A different reason is reported separately, also only once.
     for (var i = 0; i < 2; i++) {
@@ -103,7 +105,7 @@ void main() {
     expect(printed.last, contains('text scale'));
   });
 
-  testReports('the navigation bar names every unsupported condition', (
+  testReports('the navigation bar has no unsupported condition', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -132,12 +134,7 @@ void main() {
         ),
       ),
     );
-    final navigation = printed
-        .where((message) => message.contains('LiquidGlassNavigationBar'))
-        .toList();
-    expect(navigation, hasLength(2));
-    expect(navigation.any((m) => m.contains('onLongPress')), true);
-    expect(navigation.any((m) => m.contains('text scale')), true);
+    expect(printed, isEmpty);
   });
 
   testReports('fallback mode never prints', (tester) async {

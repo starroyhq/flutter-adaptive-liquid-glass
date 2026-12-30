@@ -28,6 +28,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let standalone: Bool
   /// A standalone button uses the compact 34-point capsule inside a 44-point touch box.
   private let small: Bool
+  /// A navigation bar button or group: 44 points tall at every text size.
+  private let bar: Bool
   private let customMenuTrigger: Bool
   /// Flutter's text direction, which orders the buttons and places each
   /// image beside its title, independently of the device language.
@@ -40,6 +42,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private var prominent: Bool
   private var loading: Bool
   private var iconColorValues: [NSNumber?] = []
+  private var badgeViews: [ObjectIdentifier: AdaptiveCapsuleBadgeView] = [:]
   private var fade: AdaptiveLiquidGlassFade?
   private let suppression: AdaptiveLiquidGlassSuppression
   private let popupOwner: Bool
@@ -51,12 +54,13 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private var interactionEpoch = 0
   private var sequence = 0
 
-  private var minVisualSide: CGFloat { small ? 34 : 48 }
+  private var minVisualSide: CGFloat { bar ? 44 : (small ? 34 : 48) }
 
   init(frame: CGRect, identifier: Int64, arguments: [String: Any], messenger: FlutterBinaryMessenger, suppression: AdaptiveLiquidGlassSuppression) {
     grouped = arguments["grouped"] as? Bool ?? false
     standalone = arguments["standaloneIcon"] as? Bool ?? false
     small = arguments["small"] as? Bool ?? false
+    bar = arguments["bar"] as? Bool ?? false
     customMenuTrigger = arguments["customMenuTrigger"] as? Bool ?? false
     rightToLeft = arguments["rtl"] as? Bool == true
     fontSize = CGFloat((arguments["fontSize"] as? NSNumber)?.doubleValue ?? 17)
@@ -76,7 +80,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     if let groupEffect {
       groupEffect.frame = container.bounds
       groupEffect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      groupEffect.layer.cornerRadius = 24
+      groupEffect.layer.cornerRadius = bar ? 22 : 24
       groupEffect.layer.cornerCurve = .continuous
       groupEffect.clipsToBounds = true
       container.addSubview(groupEffect)
@@ -84,7 +88,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     if standalone {
       fade = AdaptiveLiquidGlassFade(view: container, suppression: suppression,
                                      routeSuppressed: routeSuppressed, popupOwner: popupOwner)
-    } else {
+    }
+    if !standalone || bar {
       container.overrideUserInterfaceStyle = arguments["dark"] as? Bool == true ? .dark : .light
     }
     container.onWindowChanged = { [weak self] in self?.updateVisibility() }
@@ -143,13 +148,16 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       let (configuration, prominentForeground) = makeConfigurations(content, foreground: foreground,
                                                                    iconColor: Self.color(iconColorValue))
       let button: AdaptiveGlassCapsuleButton
-      if !grouped, arguments["menuEnabled"] is Bool {
+      let menuState: [String: Any]? = item["menuEnabled"] is Bool
+        ? item
+        : (!grouped && arguments["menuEnabled"] is Bool ? arguments : nil)
+      if let menuState {
         let menuButton = AdaptiveGlassMenuButton(configuration: configuration)
         menuButton.onMenuResult = { [weak self, weak menuButton] revision, itemID in
           guard let self, let menuButton else { return }
           self.sendMenuResult(menuButton, revision: revision, itemID: itemID)
         }
-        menuButton.applyMenu(arguments)
+        menuButton.applyMenu(menuState)
         button = menuButton
       } else {
         button = AdaptiveGlassCapsuleButton(configuration: configuration)
@@ -171,7 +179,10 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       button.setContentCompressionResistancePriority(.required, for: .horizontal)
       if !customMenuTrigger {
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: minVisualSide).isActive = true
-        if small && standalone {
+        if bar {
+          button.heightAnchor.constraint(equalToConstant: 44).isActive = true
+          if standalone { button.widthAnchor.constraint(equalToConstant: 44).isActive = true }
+        } else if small && standalone {
           button.widthAnchor.constraint(equalToConstant: 34).isActive = true
           button.heightAnchor.constraint(equalToConstant: 34).isActive = true
         }
@@ -199,6 +210,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       }
       buttons.append(button)
       stack.addArrangedSubview(button)
+      applyBadge(item["badge"] as? String, to: button)
     }
     updateVisibility()
     channel.setMethodCallHandler { [weak self] call, result in
@@ -211,7 +223,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         let width = self.buttons.reduce(groupInset) {
           $0 + max(minSide, $1.intrinsicContentSize.width)
         }
-        let height = self.small
+        let height: CGFloat = self.bar
+          ? 44
+          : self.small
           ? max(minSide, ceil(self.buttons.first?.intrinsicContentSize.height ?? minSide))
           : 48
         result(["width": ceil(width), "height": height])
@@ -246,6 +260,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     let title = item["title"] as? String
     let requestedIconSize = (item["iconSize"] as? NSNumber).map { CGFloat($0.doubleValue) }
     let iconSize = requestedIconSize ?? (small ? 18 : 22)
+    let templateBitmap = item["template"] as? Bool ?? true
     var symbolConfiguration: UIImage.SymbolConfiguration?
     var image: UIImage?
     if let symbol = item["symbol"] as? String {
@@ -262,33 +277,41 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
             font: UIFont.systemFont(ofSize: fontSize, weight: .semibold), scale: .medium)
         : UIImage.SymbolConfiguration(
             pointSize: iconSize * Self.symbolScale, weight: .regular, scale: .medium)
-      symbolConfiguration = configuration
       // A semantic symbol such as arrow.backward or chevron.forward has a
       // variant for each layout direction, chosen by this trait rather than
       // by the semantic content attribute. Explicit and symmetric symbols,
       // such as arrow.left or star, are the same in both.
       let layoutDirection = UITraitCollection(
         layoutDirection: rightToLeft ? .rightToLeft : .leftToRight)
-      image = UIImage(systemName: symbol,
-                      withConfiguration: configuration.withTraitCollection(layoutDirection))
-      if standalone, let symbolImage = image {
-        // UIKit centres a symbol's typographic box, which leaves the ink of
-        // a glyph such as a trash can off centre; the SwiftUI button this
-        // replaces centred the ink.
-        image = Self.centringInk(of: symbolImage, in: minVisualSide, rightToLeft: rightToLeft)
-          .withRenderingMode(.alwaysTemplate)
+      if let symbolImage = UIImage(
+        systemName: symbol,
+        withConfiguration: configuration.withTraitCollection(layoutDirection)
+      ) {
+        symbolConfiguration = configuration
+        image = standalone
+          // UIKit centres a symbol's typographic box, which leaves the ink of
+          // a glyph such as a trash can off centre; the SwiftUI button this
+          // replaces centred the ink.
+          ? Self.centringInk(of: symbolImage, in: minVisualSide, rightToLeft: rightToLeft)
+              .withRenderingMode(.alwaysTemplate)
+          : symbolImage
       }
-    } else if standalone, let png = item["png"] as? FlutterStandardTypedData,
-              let bitmap = UIImage(data: png.data) {
-      // The glyph arrives centred in a padded square: trim the padding and
-      // fit the glyph into an icon-sized square.
-      image = Self.fit(Self.trimmingTransparentEdges(of: bitmap), in: iconSize)
-    } else if let png = item["png"] as? FlutterStandardTypedData,
-              let bitmap = UIImage(data: png.data) {
-      let ratio = min(iconSize / bitmap.size.width, iconSize / bitmap.size.height)
-      let size = CGSize(width: bitmap.size.width * ratio, height: bitmap.size.height * ratio)
-      image = UIGraphicsImageRenderer(size: size).image { _ in
-        bitmap.draw(in: CGRect(origin: .zero, size: size))
+    }
+    if image == nil {
+      if standalone && templateBitmap,
+         let png = item["png"] as? FlutterStandardTypedData,
+         let bitmap = UIImage(data: png.data) {
+        // The glyph arrives centred in a padded square: trim the padding and
+        // fit the glyph into an icon-sized square.
+        image = Self.fit(Self.trimmingTransparentEdges(of: bitmap), in: iconSize)
+      } else if let png = item["png"] as? FlutterStandardTypedData,
+                let bitmap = UIImage(data: png.data),
+                bitmap.size.width > 0, bitmap.size.height > 0 {
+        let ratio = min(iconSize / bitmap.size.width, iconSize / bitmap.size.height)
+        let size = CGSize(width: bitmap.size.width * ratio, height: bitmap.size.height * ratio)
+        image = UIGraphicsImageRenderer(size: size).image { _ in
+          bitmap.draw(in: CGRect(origin: .zero, size: size))
+        }
       }
     }
     if symbolConfiguration == nil, item["mirror"] as? Bool == true, let drawn = image {
@@ -299,6 +322,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     return AdaptiveGlassCapsuleContent(
       title: title, detail: item["detail"] as? String,
       symbolConfiguration: symbolConfiguration, image: image,
+      templateBitmap: templateBitmap,
       menuIndicator: item["menuIndicator"] as? Bool == true)
   }
 
@@ -317,7 +341,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     var prominentForeground: UIButton.Configuration?
     if !grouped, #available(iOS 26.0, *) {
       config = prominent ? .prominentGlass() : .glass()
-      config.buttonSize = small ? .medium : .large
+      config.buttonSize = small || bar ? .medium : .large
       config.baseBackgroundColor = Self.color(tintValue)
       config.showsActivityIndicator = loading && !prominent
       if prominent {
@@ -325,7 +349,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         // configuration resolves its colors. Keep the native button for the
         // glass, layout, and interaction, and draw the same content above it.
         var plain = UIButton.Configuration.plain()
-        plain.buttonSize = small ? .medium : .large
+        plain.buttonSize = small || bar ? .medium : .large
         plain.background.backgroundColor = .clear
         plain.showsActivityIndicator = loading && !standalone
         prominentForeground = makeConfiguration(content, in: plain, foreground: foreground,
@@ -357,7 +381,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     config.titleLineBreakMode = .byTruncatingTail
     config.contentInsets = content.title == nil
       ? .zero
-      : (small
+      : (bar
+          ? NSDirectionalEdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+          : small
           ? NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
           : NSDirectionalEdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     if let title = content.title {
@@ -380,7 +406,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       config.image = iconColor.flatMap { image?.withTintColor($0, renderingMode: .alwaysOriginal) } ?? image
     } else if let drawn = content.image {
       config.image = iconColor.map { drawn.withTintColor($0, renderingMode: .alwaysOriginal) }
-        ?? drawn.withRenderingMode(.alwaysTemplate)
+        ?? drawn.withRenderingMode(content.templateBitmap ? .alwaysTemplate : .alwaysOriginal)
     }
     if content.menuIndicator {
       // The platform's own pop-up affordance for a button that opens a menu.
@@ -407,7 +433,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     let items = state["items"] as? [[String: Any]] ?? []
     for (index, button) in buttons.enumerated() where index < items.count {
       let item = items[index]
-      (button as? AdaptiveGlassMenuButton)?.applyMenu(state)
+      let menuState: [String: Any] = item["menuEnabled"] is Bool ? item : state
+      (button as? AdaptiveGlassMenuButton)?.applyMenu(menuState)
+      applyBadge(item["badge"] as? String, to: button)
       // A long press is structural: its recognizer exists from creation.
       button.tapEnabled = item["tapEnabled"] as? Bool ?? button.tapEnabled
       let iconColorValue = item["iconColor"] as? NSNumber
@@ -420,6 +448,28 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
                                     iconLoadingColor: standalone && loading ? foreground : nil)
     }
     updateVisibility()
+  }
+
+  private func applyBadge(_ value: String?, to button: AdaptiveGlassCapsuleButton) {
+    let key = ObjectIdentifier(button)
+    guard let value else {
+      badgeViews.removeValue(forKey: key)?.removeFromSuperview()
+      button.accessibilityValue = nil
+      return
+    }
+    let badgeView: AdaptiveCapsuleBadgeView
+    if let existing = badgeViews[key] {
+      badgeView = existing
+    } else {
+      let created = AdaptiveCapsuleBadgeView()
+      created.semanticContentAttribute = container.semanticContentAttribute
+      created.translatesAutoresizingMaskIntoConstraints = false
+      container.addSubview(created)
+      badgeViews[key] = created
+      badgeView = created
+    }
+    badgeView.apply(value, anchoredTo: button)
+    button.accessibilityValue = value.isEmpty ? nil : value
   }
 
   @objc private func touchDown(_ button: AdaptiveGlassCapsuleButton) {
@@ -626,7 +676,64 @@ private struct AdaptiveGlassCapsuleContent {
   let symbolConfiguration: UIImage.SymbolConfiguration?
   /// The symbol, or the glyph bitmap drawn at the icon size, uncoloured.
   let image: UIImage?
+  let templateBitmap: Bool
   let menuIndicator: Bool
+}
+
+/// Renders a system-style badge inside its button's bounds above any clipping glass surface.
+private final class AdaptiveCapsuleBadgeView: UIView {
+  private let label = UILabel()
+  private var badgeConstraints: [NSLayoutConstraint] = []
+  private var isDot: Bool?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    backgroundColor = .systemRed
+    layer.cornerCurve = .continuous
+    label.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    label.textColor = .white
+    label.textAlignment = .center
+    label.isAccessibilityElement = false
+    label.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+      label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
+      label.topAnchor.constraint(equalTo: topAnchor),
+      label.bottomAnchor.constraint(equalTo: bottomAnchor),
+    ])
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func apply(_ value: String, anchoredTo button: UIView) {
+    let dot = value.isEmpty
+    label.isHidden = dot
+    label.text = dot ? nil : value
+    if isDot != dot {
+      isDot = dot
+      NSLayoutConstraint.deactivate(badgeConstraints)
+      layer.cornerRadius = dot ? 4 : 8
+      if dot {
+        badgeConstraints = [
+          widthAnchor.constraint(equalToConstant: 8),
+          heightAnchor.constraint(equalToConstant: 8),
+          topAnchor.constraint(equalTo: button.topAnchor, constant: 6),
+          trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -6),
+        ]
+      } else {
+        badgeConstraints = [
+          heightAnchor.constraint(equalToConstant: 16),
+          widthAnchor.constraint(greaterThanOrEqualToConstant: 16),
+          topAnchor.constraint(equalTo: button.topAnchor, constant: 2),
+          trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -2),
+        ]
+      }
+      NSLayoutConstraint.activate(badgeConstraints)
+    }
+  }
 }
 
 private final class AdaptiveGlassCapsuleContainer: UIView {

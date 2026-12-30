@@ -10,9 +10,11 @@ class NativeButtonLayout {
   final TextStyle labelStyle;
   final double contentHeight;
   static const height = 48.0;
+  static const barHeight = 44.0;
   static const smallHeight = 34.0;
   static const minimumHit = 44.0;
   static const padding = EdgeInsets.symmetric(horizontal: 16, vertical: 10);
+  static const barPadding = EdgeInsets.symmetric(horizontal: 14, vertical: 8);
   static const smallPadding = EdgeInsets.symmetric(horizontal: 12, vertical: 6);
   static const iconSize = 22.0;
   static const smallIconSize = 18.0;
@@ -33,14 +35,24 @@ class NativeButtonLayout {
     double? iconSize,
     bool menuIndicator = false,
     bool small = false,
+    bool bar = false,
   }) {
-    final baseHeight = small ? smallHeight : height;
+    final baseHeight = bar
+        ? barHeight
+        : small
+        ? smallHeight
+        : height;
     final baseFont = small ? 15.0 : 17.0;
-    final insets = small ? smallPadding : padding;
+    final insets = bar
+        ? barPadding
+        : small
+        ? smallPadding
+        : padding;
     final defaultIcon = small ? smallIconSize : NativeButtonLayout.iconSize;
     final imgPad = small ? smallImagePadding : imagePadding;
+    final effectiveScaler = bar ? TextScaler.noScaling : textScaler;
     final style = TextStyle(
-      fontSize: textScaler.scale(baseFont),
+      fontSize: effectiveScaler.scale(baseFont),
       fontWeight: FontWeight.w600,
     );
     if (label == null) return NativeButtonLayout(baseHeight, style, baseHeight);
@@ -70,7 +82,9 @@ class NativeButtonLayout {
       detailPainter.dispose();
     }
     // UIKit's pop-up indicator: a small chevron pair and its padding.
-    final indicatorWidth = menuIndicator ? textScaler.scale(baseFont) + 6 : 0.0;
+    final indicatorWidth = menuIndicator
+        ? effectiveScaler.scale(baseFont) + 6
+        : 0.0;
     final width = math.max(
       baseHeight,
       (painter.width +
@@ -81,11 +95,13 @@ class NativeButtonLayout {
               4)
           .ceilToDouble(),
     );
-    final contentHeight = math.max(
-      baseHeight,
-      (math.max(painter.height, hasIcon ? glyph : 0) + insets.vertical)
-          .ceilToDouble(),
-    );
+    final contentHeight = bar
+        ? barHeight
+        : math.max(
+            baseHeight,
+            (math.max(painter.height, hasIcon ? glyph : 0) + insets.vertical)
+                .ceilToDouble(),
+          );
     painter.dispose();
     return NativeButtonLayout(width, style, contentHeight);
   }

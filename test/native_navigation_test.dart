@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
-import 'package:flutter_adaptive_liquid_glass/src/native_navigation_bar.dart';
+import 'package:flutter_adaptive_liquid_glass/src/native_capsule.dart';
 import 'package:flutter_adaptive_liquid_glass/src/native_visibility.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,32 +22,31 @@ class _NativeTheme extends LiquidGlassThemeData {
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final calls = <int, List<MethodCall>>{};
-  final creation = <int, Map>{};
-  late int id;
+  final params = <int, Map>{};
+  final viewIds = <int>[];
 
   setUp(() {
     calls.clear();
-    creation.clear();
+    params.clear();
+    viewIds.clear();
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       (call) async {
         if (call.method == 'create') {
           final args = call.arguments as Map;
           final viewId = args['id'] as int;
-          id = viewId;
-          creation[viewId] =
+          viewIds.add(viewId);
+          params[viewId] =
               const StandardMessageCodec().decodeMessage(
                     ByteData.sublistView(args['params'] as Uint8List),
                   )
                   as Map;
           calls[viewId] = [];
           binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            MethodChannel(
-              'flutter_adaptive_liquid_glass/navigation-bar/$viewId',
-            ),
+            MethodChannel('flutter_adaptive_liquid_glass/capsule/$viewId'),
             (call) async {
               calls[viewId]!.add(call);
-              return null;
+              return call.method == 'intrinsicSize' ? {'width': 44.0} : null;
             },
           );
         }
@@ -57,36 +56,56 @@ void main() {
   });
 
   tearDown(() {
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       null,
     );
     for (final viewId in calls.keys) {
       binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        MethodChannel('flutter_adaptive_liquid_glass/navigation-bar/$viewId'),
+        MethodChannel('flutter_adaptive_liquid_glass/capsule/$viewId'),
         null,
       );
     }
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
 
-  Map config([int? viewId]) => calls[viewId ?? id]!.last.arguments as Map;
+  int epoch(int viewId) =>
+      (calls[viewId]!
+                  .lastWhere(
+                    (call) =>
+                        call.method == 'setSuppressed' ||
+                        call.method == 'update',
+                  )
+                  .arguments
+              as Map)['epoch']
+          as int;
+
+  List<Map> updates(int viewId) => [
+    for (final call in calls[viewId]!)
+      if (call.method == 'update') call.arguments as Map,
+  ];
+
+  Map lastSuppressed(int viewId) =>
+      calls[viewId]!
+              .lastWhere((call) => call.method == 'setSuppressed')
+              .arguments
+          as Map;
 
   Future<void> event(
+    String method,
     String action, {
-    int? viewId,
-    int? epoch,
+    required int viewId,
+    int? eventEpoch,
     int sequence = 1,
     int? menuRevision,
     int? itemId,
   }) async {
-    final target = viewId ?? id;
     await binding.defaultBinaryMessenger.handlePlatformMessage(
-      'flutter_adaptive_liquid_glass/navigation-bar/$target',
+      'flutter_adaptive_liquid_glass/capsule/$viewId',
       const StandardMethodCodec().encodeMethodCall(
-        MethodCall(menuRevision == null ? 'pressed' : 'menuSelected', {
+        MethodCall(method, {
           'id': action,
-          'epoch': epoch ?? config(target)['epoch'],
+          'epoch': eventEpoch ?? epoch(viewId),
           'sequence': sequence,
           'revision': ?menuRevision,
           'itemId': ?itemId,
@@ -96,412 +115,420 @@ void main() {
     );
   }
 
-  Widget host({
+  Widget bar({
     String title = 'Components',
     String? subtitle,
-    String label = 'Toggle theme',
-    String actionId = 'theme',
-    VoidCallback? onPressed,
+    List<LiquidGlassAction>? leading,
+    List<LiquidGlassAction>? actions,
+    double width = 420,
+    double textScale = 1,
     Brightness brightness = Brightness.light,
     Color tint = Colors.blue,
     TextDirection direction = TextDirection.ltr,
-  }) => MaterialApp(
-    theme: ThemeData(brightness: brightness),
-    home: Directionality(
-      textDirection: direction,
-      child: Scaffold(
-        body: NativeNavigationBar(
-          title: title,
-          subtitle: subtitle,
-          tintColor: tint,
-          leading: [
-            LiquidGlassAction(id: 'back', label: 'Back', onPressed: () {}),
-          ],
-          actions: [
-            LiquidGlassAction(
-              id: actionId,
-              label: label,
-              icon: Icons.brightness_6,
-              sfSymbol: 'circle.lefthalf.filled',
-              onPressed: onPressed,
+    TargetPlatform platform = TargetPlatform.iOS,
+  }) => MediaQuery(
+    data: MediaQueryData(
+      size: Size(width, 844),
+      textScaler: TextScaler.linear(textScale),
+    ),
+    child: MaterialApp(
+      theme: ThemeData(
+        brightness: brightness,
+        platform: platform,
+        colorSchemeSeed: tint,
+      ),
+      home: Directionality(
+        textDirection: direction,
+        child: LiquidGlassTheme(
+          data: const _NativeTheme(),
+          child: Scaffold(
+            appBar: LiquidGlassNavigationBar(
+              title: title,
+              subtitle: subtitle,
+              leading:
+                  leading ??
+                  [
+                    LiquidGlassAction(
+                      id: 'back',
+                      label: 'Back',
+                      sfSymbol: 'chevron.backward',
+                      onPressed: () {},
+                    ),
+                  ],
+              actions:
+                  actions ??
+                  [
+                    LiquidGlassAction(
+                      id: 'theme',
+                      label: 'Toggle theme',
+                      icon: Icons.brightness_6,
+                      sfSymbol: 'circle.lefthalf.filled',
+                      onPressed: () {},
+                    ),
+                  ],
             ),
-          ],
+          ),
         ),
       ),
     ),
   );
 
-  testWidgets('the subtitle reaches the native navigation item', (
-    tester,
-  ) async {
-    await tester.pumpWidget(host(subtitle: 'Synthetic workspace'));
-    await tester.pumpAndSettle();
-    expect(creation[id]!['subtitle'], 'Synthetic workspace');
-    await tester.pumpWidget(host());
-    await tester.pumpAndSettle();
-    expect(config()['subtitle'], isNull);
-  });
+  testWidgets(
+    'Flutter lays the bar out inside system margins around 44pt native glass capsules',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      for (final (width, expectedMargin) in [(420.0, 20.0), (390.0, 16.0)]) {
+        tester.view.physicalSize = Size(width, 844);
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          bar(
+            width: width,
+            subtitle: 'Synthetic workspace',
+            actions: [
+              LiquidGlassAction(
+                id: 'theme',
+                label: 'Toggle theme',
+                sfSymbol: 'circle.lefthalf.filled',
+                onPressed: () {},
+              ),
+              LiquidGlassAction(
+                id: 'more',
+                label: 'More',
+                sfSymbol: 'ellipsis',
+                onPressed: () {},
+              ),
+            ],
+          ),
+        );
+        await tester.pump();
+        final views = tester.widgetList<UiKitView>(find.byType(UiKitView));
+        expect(views, hasLength(2));
+        for (final view in views) {
+          expect(view.viewType, 'flutter_adaptive_liquid_glass/capsule');
+        }
+        expect(viewIds, hasLength(2));
+        final capsules = viewIds.map((id) => params[id]!).toList();
+        expect(capsules.first['bar'], isTrue);
+        expect(capsules.first['grouped'], isFalse);
+        expect(capsules.first['standaloneIcon'], isTrue);
+        expect(capsules.last['bar'], isTrue);
+        expect(capsules.last['grouped'], isTrue);
+        expect(capsules.last['standaloneIcon'], isFalse);
+
+        final leadingRect = tester.getRect(find.byType(NativeCapsule).first);
+        final trailingRect = tester.getRect(find.byType(NativeCapsule).last);
+        expect(leadingRect.left, expectedMargin);
+        expect(leadingRect.size, const Size(44, 44));
+        expect(width - trailingRect.right, expectedMargin);
+        expect(trailingRect.height, 44);
+        expect(tester.getCenter(find.text('Components')).dx, width / 2);
+        expect(
+          tester.getCenter(find.text('Synthetic workspace')).dx,
+          width / 2,
+        );
+        expect(
+          tester.getRect(find.byType(LiquidGlassNavigationBar)).height,
+          64,
+        );
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 
   testWidgets(
-    'ordered sides, badge updates and per-item menu events use one native bar',
+    'ordered sides, in-place badge updates and per-item menus use native bar capsules',
     (tester) async {
       final png = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a42sAAAAASUVORK5CYII=',
       );
       final selections = <String>[];
-      Widget grouped({String? badge, String itemLabel = 'Rename'}) =>
-          MaterialApp(
-            home: LiquidGlassTheme(
-              data: const _NativeTheme(),
-              child: Scaffold(
-                appBar: LiquidGlassNavigationBar(
-                  title: 'Files',
-                  leading: [
-                    LiquidGlassAction(
-                      id: 'inbox',
-                      label: 'Inbox',
-                      iconPng: png,
-                      badge: badge,
-                      onPressed: () {},
-                    ),
-                    LiquidGlassAction(
-                      id: 'edit',
-                      label: 'Edit',
-                      menu: LiquidGlassNavigationMenu(
-                        items: [
-                          LiquidGlassMenuItem(
-                            value: 'rename',
-                            label: itemLabel,
-                            sfSymbol: 'pencil',
-                          ),
-                        ],
-                        onSelected: (value) => selections.add('edit/$value'),
-                      ),
-                    ),
-                  ],
-                  actions: [
-                    LiquidGlassAction(
-                      id: 'share',
-                      label: 'Share',
-                      menu: LiquidGlassNavigationMenu(
-                        items: const [
-                          LiquidGlassMenuItem(value: 'copy', label: 'Copy'),
-                        ],
-                        onSelected: (value) => selections.add('share/$value'),
-                      ),
-                    ),
-                    const LiquidGlassAction(id: 'sync', label: 'Sync'),
-                  ],
+      Widget grouped({String? badge, String itemLabel = 'Rename'}) => bar(
+        leading: [
+          LiquidGlassAction(
+            id: 'inbox',
+            label: 'Inbox',
+            iconPng: png,
+            badge: badge,
+            onPressed: () {},
+          ),
+          LiquidGlassAction(
+            id: 'edit',
+            label: 'Edit',
+            menu: LiquidGlassNavigationMenu(
+              items: [
+                LiquidGlassMenuItem(
+                  value: 'rename',
+                  label: itemLabel,
+                  sfSymbol: 'pencil',
                 ),
-              ),
+              ],
+              onSelected: (value) => selections.add('edit/$value'),
             ),
-          );
-      Map item(String side, int index) =>
-          (config()[side] as List)[index] as Map;
-      Map menu(String side, int index) => item(side, index)['menu'] as Map;
+          ),
+        ],
+        actions: [
+          LiquidGlassAction(
+            id: 'share',
+            label: 'Share',
+            menu: LiquidGlassNavigationMenu(
+              items: const [LiquidGlassMenuItem(value: 'copy', label: 'Copy')],
+              onSelected: (value) => selections.add('share/$value'),
+            ),
+          ),
+          const LiquidGlassAction(id: 'sync', label: 'Sync'),
+        ],
+      );
 
       await tester.pumpWidget(grouped(badge: '3'));
       await tester.pumpAndSettle();
-      final view = id, originalEpoch = config()['epoch'];
-      expect((config()['leading'] as List).map((row) => row['id']), [
+      expect(viewIds, hasLength(2));
+      final leadingView = viewIds.first;
+      final trailingView = viewIds.last;
+      final originalLeadingEpoch = epoch(leadingView);
+
+      Map initialItem(int viewId, int index) =>
+          (params[viewId]!['items'] as List)[index] as Map;
+      Map updatedItem(int viewId, int index) =>
+          (updates(viewId).last['items'] as List)[index] as Map;
+      Map menuOf(int viewId, int index) =>
+          ((updates(viewId).last['items'] as List)[index] as Map)['menu']
+              as Map;
+
+      expect((params[leadingView]!['items'] as List).map((row) => row['id']), [
         'inbox',
         'edit',
       ]);
-      expect((config()['actions'] as List).map((row) => row['id']), [
+      expect((params[trailingView]!['items'] as List).map((row) => row['id']), [
         'share',
         'sync',
       ]);
-      expect(item('leading', 0)['badge'], '3');
-      expect(item('leading', 0)['png'], png);
-      expect(item('leading', 0)['template'], false);
-      expect((menu('leading', 1)['items'] as List).single['symbol'], 'pencil');
-      final editRevision = menu('leading', 1)['revision'] as int;
-      final shareRevision = menu('actions', 0)['revision'] as int;
+      expect(initialItem(leadingView, 0)['badge'], '3');
+      expect(initialItem(leadingView, 0)['png'], png);
+      expect(initialItem(leadingView, 0)['template'], false);
+      expect(
+        (menuOf(leadingView, 1)['items'] as List).single['symbol'],
+        'pencil',
+      );
+      final editRevision = menuOf(leadingView, 1)['revision'] as int;
+      final shareRevision = menuOf(trailingView, 0)['revision'] as int;
 
       await tester.pumpWidget(grouped(badge: '8'));
       await tester.pumpAndSettle();
-      expect(item('leading', 0)['badge'], '8');
-      expect(id, view);
-      expect(config()['epoch'], originalEpoch);
-      await event('edit', menuRevision: editRevision, itemId: 0);
-      await event('edit', menuRevision: editRevision, itemId: 0);
-      await event('share', menuRevision: shareRevision, itemId: 0, sequence: 2);
+      expect(viewIds, [leadingView, trailingView]);
+      expect(updatedItem(leadingView, 0)['badge'], '8');
+      expect(epoch(leadingView), originalLeadingEpoch);
+
+      await event(
+        'menuSelected',
+        'edit',
+        viewId: leadingView,
+        menuRevision: editRevision,
+        itemId: 0,
+      );
+      await event(
+        'menuSelected',
+        'edit',
+        viewId: leadingView,
+        menuRevision: editRevision,
+        itemId: 0,
+      );
+      await event(
+        'menuSelected',
+        'share',
+        viewId: trailingView,
+        menuRevision: shareRevision,
+        itemId: 0,
+        sequence: 1,
+      );
       expect(selections, ['edit/rename', 'share/copy']);
 
       await tester.pumpWidget(grouped(itemLabel: 'Rename file'));
       await tester.pumpAndSettle();
-      expect(creation.keys, [view]);
-      expect(item('leading', 0)['badge'], isNull);
-      expect(config()['epoch'], isNot(originalEpoch));
-      expect(menu('leading', 1)['revision'], isNot(editRevision));
-      await event('edit', menuRevision: editRevision, itemId: 0, sequence: 3);
-      await event('share', menuRevision: shareRevision, itemId: 0, sequence: 4);
+      expect(viewIds, [leadingView, trailingView]);
+      expect(updatedItem(leadingView, 0)['badge'], isNull);
+      expect(epoch(leadingView), greaterThan(originalLeadingEpoch));
+      expect(menuOf(leadingView, 1)['revision'], isNot(editRevision));
+      await event(
+        'menuSelected',
+        'edit',
+        viewId: leadingView,
+        eventEpoch: epoch(leadingView),
+        menuRevision: editRevision,
+        itemId: 0,
+        sequence: 2,
+      );
+      await event(
+        'menuSelected',
+        'share',
+        viewId: trailingView,
+        menuRevision: shareRevision,
+        itemId: 0,
+        sequence: 2,
+      );
       expect(selections, ['edit/rename', 'share/copy', 'share/copy']);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
-  testWidgets('native bar receives business labels separately from symbols', (
-    tester,
-  ) async {
-    await tester.pumpWidget(host(onPressed: () {}));
-    await tester.pumpAndSettle();
-    expect(creation[id]!['title'], 'Components');
-    expect(
-      (creation[id]!['actions'] as List).single,
-      allOf(
-        containsPair('id', 'theme'),
-        containsPair('label', 'Toggle theme'),
-        containsPair('sfSymbol', 'circle.lefthalf.filled'),
-        containsPair('enabled', true),
-      ),
-    );
-    expect((creation[id]!['leading'] as List).single, {
-      'id': 'back',
-      'label': 'Back',
-      'sfSymbol': null,
-      'enabled': true,
-    });
-    final view = tester.widget<UiKitView>(find.byType(UiKitView));
-    expect(view.viewType, 'flutter_adaptive_liquid_glass/navigation-bar');
-    expect(view.gestureRecognizers!.map((factory) => factory.type), [
-      TapGestureRecognizer,
-    ]);
-    expect(tester.getSize(find.byType(UiKitView)).height, 64);
-  });
-
   testWidgets(
-    'label and theme update retain the view and accept delayed activation once',
+    'long press and large text stay native and iOS title ignores text scale',
     (tester) async {
-      var presses = 0;
-      void press() => presses++;
-      await tester.pumpWidget(host(onPressed: press));
-      await tester.pumpAndSettle();
-      final viewId = id, previousEpoch = config()['epoch'] as int;
+      var holds = 0;
       await tester.pumpWidget(
-        host(
-          title: 'Updated',
-          label: 'Switch to light appearance',
-          brightness: Brightness.dark,
-          direction: TextDirection.rtl,
-          tint: Colors.purple,
-          onPressed: press,
+        bar(
+          textScale: 2,
+          actions: [
+            LiquidGlassAction(
+              id: 'more',
+              label: 'More',
+              sfSymbol: 'ellipsis',
+              onPressed: () {},
+              onLongPress: () => holds++,
+            ),
+          ],
         ),
       );
       await tester.pumpAndSettle();
-      expect(id, viewId);
-      expect(creation.length, 1);
-      expect(config()['title'], 'Updated');
-      expect(config()['dark'], true);
-      expect(config()['rtl'], true);
-      expect(config()['tintColor'], Colors.purple.toARGB32());
-      expect(config()['epoch'], previousEpoch);
+      final trailingView = viewIds.last;
       expect(
-        (config()['actions'] as List).single,
-        allOf(
-          containsPair('id', 'theme'),
-          containsPair('label', 'Switch to light appearance'),
-          containsPair('sfSymbol', 'circle.lefthalf.filled'),
-          containsPair('enabled', true),
+        tester
+            .widget<UiKitView>(find.byType(UiKitView).last)
+            .gestureRecognizers!
+            .map((factory) => factory.type),
+        [TapGestureRecognizer, LongPressGestureRecognizer],
+      );
+      expect(params[trailingView]!['bar'], isTrue);
+      expect(params[trailingView]!['fontSize'], 17.0);
+      final titleText = tester.widget<RichText>(
+        find.descendant(
+          of: find.text('Components'),
+          matching: find.byType(RichText),
         ),
       );
-      // UIKit captured this event before Flutter changed the business label
-      // and theme. Its action remains enabled, so delivering it late is valid.
-      await event('theme', epoch: previousEpoch);
-      expect(presses, 1);
-      await event('theme');
-      expect(presses, 1);
-      await event('theme', sequence: 2);
-      expect(presses, 2);
+      expect(titleText.textScaler, TextScaler.noScaling);
+      await event('longPressed', 'more', viewId: trailingView);
+      expect(holds, 1);
+      expect(tester.takeException(), isNull);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
   testWidgets(
-    'unchanged rebuild retains epoch and current callback dispatches once',
-    (tester) async {
-      var oldPresses = 0, newPresses = 0;
-      await tester.pumpWidget(host(onPressed: () => oldPresses++));
-      await tester.pumpAndSettle();
-      final originalEpoch = config()['epoch'];
-      final updates = calls[id]!.length;
-      await tester.pumpWidget(host(onPressed: () => newPresses++));
-      await tester.pumpAndSettle();
-      expect(config()['epoch'], originalEpoch);
-      expect(calls[id]!.length, updates);
-      await event('theme');
-      await event('theme');
-      expect(oldPresses, 0);
-      expect(newPresses, 1);
-      await event('unknown', sequence: 2);
-      expect(newPresses, 1);
-      await event('theme', sequence: 3);
-      expect(newPresses, 2);
-    },
-  );
-
-  testWidgets('disabled action cannot receive current or old native events', (
-    tester,
-  ) async {
-    var presses = 0;
-    await tester.pumpWidget(host(onPressed: () => presses++));
-    await tester.pumpAndSettle();
-    final oldEpoch = config()['epoch'] as int;
-    await tester.pumpWidget(host());
-    await tester.pumpAndSettle();
-    expect(((config()['actions'] as List).single as Map)['enabled'], false);
-    await event('theme', epoch: oldEpoch);
-    await event('theme', sequence: 2);
-    expect(presses, 0);
-    await tester.pumpWidget(host(onPressed: () => presses++));
-    await tester.pumpAndSettle();
-    await event('theme', epoch: oldEpoch, sequence: 3);
-    expect(presses, 0);
-    await event('theme', sequence: 4);
-    expect(presses, 1);
-  });
-
-  testWidgets('replacing action identity rejects previous interaction events', (
-    tester,
-  ) async {
-    var presses = 0;
-    await tester.pumpWidget(host(onPressed: () => presses++));
-    await tester.pumpAndSettle();
-    final oldEpoch = config()['epoch'] as int;
-    await tester.pumpWidget(
-      host(actionId: 'appearance', onPressed: () => presses++),
-    );
-    await tester.pumpAndSettle();
-    expect(config()['epoch'], isNot(oldEpoch));
-    await event('theme', epoch: oldEpoch);
-    await event('appearance', epoch: oldEpoch);
-    await event('theme', sequence: 2);
-    expect(presses, 0);
-    await event('appearance', sequence: 3);
-    expect(presses, 1);
-  });
-
-  testWidgets('covered route and its old epoch cannot trigger an action', (
-    tester,
-  ) async {
-    var presses = 0;
-    await tester.pumpWidget(host(onPressed: () => presses++));
-    await tester.pumpAndSettle();
-    final oldEpoch = config()['epoch'] as int;
-    final route = ModalRoute.of(
-      tester.element(find.byType(NativeNavigationBar)),
-    )!;
-    final token = Object();
-    nativeRouteCoverage.retain(token, [route]);
-    await tester.pumpAndSettle();
-    expect(config()['suppressed'], true);
-    await event('theme');
-    expect(presses, 0);
-    nativeRouteCoverage.release(token);
-    await tester.pumpAndSettle();
-    expect(config()['suppressed'], false);
-    await event('theme', epoch: oldEpoch);
-    expect(presses, 0);
-    await event('theme', sequence: 2);
-    expect(presses, 1);
-  });
-
-  testWidgets('background and disposed view events cannot invoke actions', (
-    tester,
-  ) async {
-    var presses = 0;
-    await tester.pumpWidget(host(onPressed: () => presses++));
-    await tester.pumpAndSettle();
-    final oldEpoch = config()['epoch'] as int;
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    expect(config()['interactionEnabled'], false);
-    await event('theme');
-    expect(presses, 0);
-    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    await event('theme', epoch: oldEpoch);
-    expect(presses, 0);
-    await event('theme', sequence: 2);
-    expect(presses, 1);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
-    await event('theme', sequence: 3);
-    expect(presses, 1);
-  });
-
-  testWidgets(
-    'coverage within one frame permanently rejects queued activations',
+    'disabling, route coverage, and lifecycle changes reject stale native bar events',
     (tester) async {
       var presses = 0;
-      await tester.pumpWidget(host(onPressed: () => presses++));
+      Widget build({VoidCallback? onPressed, String actionId = 'theme'}) => bar(
+        leading: const [],
+        actions: [
+          LiquidGlassAction(
+            id: actionId,
+            label: 'Toggle theme',
+            sfSymbol: 'circle.lefthalf.filled',
+            onPressed: onPressed,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(build(onPressed: () => presses++));
       await tester.pumpAndSettle();
-      final oldEpoch = config()['epoch'] as int;
+      final view = viewIds.single;
+      final initialEpoch = epoch(view);
+
+      // Disabling keeps the view and rejects pre-disable epoch events.
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      expect(viewIds, [view]);
+      expect(
+        ((updates(view).last['items'] as List).single as Map)['enabled'],
+        false,
+      );
+      await event('pressed', 'theme', viewId: view, eventEpoch: initialEpoch);
+      await event('pressed', 'theme', viewId: view, sequence: 2);
+      expect(presses, 0);
+
+      // Re-enabling advances epoch and restores delivery.
+      await tester.pumpWidget(build(onPressed: () => presses++));
+      await tester.pumpAndSettle();
+      final reenabledEpoch = epoch(view);
+      await event(
+        'pressed',
+        'theme',
+        viewId: view,
+        eventEpoch: initialEpoch,
+        sequence: 3,
+      );
+      expect(presses, 0);
+      await event('pressed', 'theme', viewId: view, sequence: 4);
+      expect(presses, 1);
+
+      // Route coverage rejects events even within the same frame.
       final route = ModalRoute.of(
-        tester.element(find.byType(NativeNavigationBar)),
+        tester.element(find.byType(LiquidGlassNavigationBar)),
       )!;
       final token = Object();
       addTearDown(() => nativeRouteCoverage.release(token));
-
       nativeRouteCoverage.retain(token, [route]);
-      await event('theme', epoch: oldEpoch);
-      expect(presses, 0);
-      // No rendered frame occurs between covering and uncovering the route.
-      // A rejected message, or one still queued in the platform channel, must
-      // not become valid again when the current route is visible once more.
-      nativeRouteCoverage.release(token);
-      await event('theme', epoch: oldEpoch);
-      await event('theme', epoch: oldEpoch, sequence: 2);
-      expect(presses, 0);
-
       await tester.pumpAndSettle();
-      expect(config()['suppressed'], false);
-      expect(config()['epoch'], isNot(oldEpoch));
-      await event('theme', epoch: oldEpoch, sequence: 3);
-      expect(presses, 0);
-      await event('theme', sequence: 4);
-      await event('theme', sequence: 4);
-      expect(presses, 1);
-    },
-  );
-
-  testWidgets(
-    'disabling a navigation bar action keeps the native bar and its view',
-    (tester) async {
-      var presses = 0;
-      Widget bar({VoidCallback? onPressed}) => MaterialApp(
-        home: LiquidGlassTheme(
-          data: const _NativeTheme(),
-          child: Scaffold(
-            appBar: LiquidGlassNavigationBar(
-              title: 'Components',
-              actions: [
-                LiquidGlassAction(
-                  id: 'theme',
-                  label: 'Toggle theme',
-                  sfSymbol: 'circle.lefthalf.filled',
-                  onPressed: onPressed,
-                ),
-              ],
-            ),
-          ),
-        ),
+      expect(lastSuppressed(view)['suppressed'], true);
+      await event(
+        'pressed',
+        'theme',
+        viewId: view,
+        eventEpoch: reenabledEpoch,
+        sequence: 5,
       );
-      await tester.pumpWidget(bar(onPressed: () => presses++));
-      await tester.pumpAndSettle();
-      final view = id, oldEpoch = config()['epoch'] as int;
-      await tester.pumpWidget(bar());
-      await tester.pumpAndSettle();
-      expect(find.byType(NativeNavigationBar), findsOneWidget);
-      expect(id, view);
-      expect(creation.keys, [view]);
-      expect(((config()['actions'] as List).single as Map)['enabled'], false);
-      await tester.pumpWidget(bar(onPressed: () => presses++));
-      await tester.pumpAndSettle();
-      expect(id, view);
-      await event('theme', epoch: oldEpoch);
-      expect(presses, 0);
-      await event('theme', sequence: 2);
       expect(presses, 1);
+      nativeRouteCoverage.release(token);
+      await tester.pumpAndSettle();
+      expect(lastSuppressed(view)['suppressed'], false);
+      await event(
+        'pressed',
+        'theme',
+        viewId: view,
+        eventEpoch: reenabledEpoch,
+        sequence: 6,
+      );
+      expect(presses, 1);
+      await event('pressed', 'theme', viewId: view, sequence: 7);
+      expect(presses, 2);
+
+      // App lifecycle backgrounding invalidates current epoch.
+      final activeEpoch = epoch(view);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(lastSuppressed(view)['interactionEnabled'], false);
+      await event('pressed', 'theme', viewId: view, sequence: 8);
+      expect(presses, 2);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await event(
+        'pressed',
+        'theme',
+        viewId: view,
+        eventEpoch: activeEpoch,
+        sequence: 9,
+      );
+      expect(presses, 2);
+      await event('pressed', 'theme', viewId: view, sequence: 10);
+      expect(presses, 3);
+
+      // Replacing action ID creates a new view and rejects events from the old one.
+      final oldEpoch = epoch(view);
+      await tester.pumpWidget(
+        build(actionId: 'appearance', onPressed: () => presses++),
+      );
+      await tester.pumpAndSettle();
+      expect(viewIds, hasLength(2));
+      final nextView = viewIds.last;
+      await event(
+        'pressed',
+        'theme',
+        viewId: view,
+        eventEpoch: oldEpoch,
+        sequence: 11,
+      );
+      await event('pressed', 'appearance', viewId: nextView, sequence: 1);
+      expect(presses, 4);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );

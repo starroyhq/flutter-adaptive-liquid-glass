@@ -1124,9 +1124,12 @@ final class NativeAccessibilityUITests: XCTestCase {
     // the UIColorPicker accessibility container. Keep the scoped query first,
     // then search the app-level system buttons before declaring it absent.
     if !close.waitForExistence(timeout: 3) {
-      close = app.buttons.matching(
+      let navigationClose = app.navigationBars.buttons.matching(
         NSPredicate(format: "label IN %@", labels)
       ).firstMatch
+      close = navigationClose.waitForExistence(timeout: 3)
+        ? navigationClose
+        : app.buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
     }
     XCTAssertTrue(close.waitForExistence(timeout: 10), file: file, line: line)
     // Match Close in the active remote picker, then send a physical tap

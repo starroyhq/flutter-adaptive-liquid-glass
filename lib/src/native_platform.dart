@@ -28,6 +28,11 @@ bool get liquidGlassPlatformSupported {
   return (_iosMajorVersion ?? 0) >= _firstGlassVersion;
 }
 
+/// Limit implicit window subscriptions to platforms with vertical system bars.
+/// UIKit decides placement from the window traits, never a device name.
+bool get mayHaveVerticalSystemBars =>
+    liquidGlassPlatformSupported && (_iosMajorVersion ?? 0) >= 27;
+
 /// [liquidGlassPlatformSupported] for the given platform facts.
 @visibleForTesting
 bool liquidGlassSupportedFor({

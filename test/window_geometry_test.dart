@@ -15,6 +15,171 @@ const _coverBounds = Rect.fromLTWH(870, 0, 81, 40);
 final _ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
 void main() {
+  testWidgets(
+    'later scopes receive the current pose and release the shared subscription',
+    (tester) async {
+      final calls = _mockIos(tester);
+      LiquidGlassWindowGeometry? second;
+      Widget pair(bool showSecond) => Column(
+        children: [
+          _scope(_size, (_) {}),
+          if (showSecond)
+            _scope(
+              _size,
+              (context) => second = LiquidGlassWindowGeometry.of(context),
+            ),
+        ],
+      );
+      await tester.pumpWidget(pair(false));
+      await _emit(tester, {..._snapshot(_size), 'verticalBarEdge': 'trailing'});
+      await tester.pumpWidget(pair(true));
+      expect(second?.verticalBarEdge, LiquidGlassVerticalBarEdge.trailing);
+      expect(calls, ['listen']);
+      await tester.pumpWidget(pair(false));
+      expect(calls, ['listen']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(calls, ['listen', 'cancel']);
+      await tester.pumpWidget(pair(true));
+      expect(second?.verticalBarEdge, isNull);
+      expect(calls, ['listen', 'cancel', 'listen']);
+    },
+    variant: _ios,
+  );
+
+  testWidgets(
+    'hinge angle input is lazy, shared, and independent of geometry rebuilds',
+    (tester) async {
+      const hinge = MethodChannel('flutter_adaptive_liquid_glass/hinge');
+      _mockIos(tester);
+      final calls = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(hinge, (call) async {
+        calls.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(hinge, null));
+      var builds = 0, changes = 0;
+      await tester.pumpWidget(
+        _scope(_size, (context) {
+          LiquidGlassWindowGeometry.of(context);
+          builds++;
+        }),
+      );
+      expect(calls, isEmpty);
+      final stream = LiquidGlassHinge.listenable;
+      void listener() => changes++;
+      void second() {}
+      stream.addListener(listener);
+      stream.addListener(second);
+      await tester.pump();
+      expect(calls, ['listen']);
+      Future<void> reading(Object? payload) async {
+        await messenger.handlePlatformMessage(
+          hinge.name,
+          _codec.encodeSuccessEnvelope(payload),
+          (_) {},
+        );
+        await tester.pump();
+      }
+
+      try {
+        await reading({'angle': 1.1, 'status': 'partiallyOpen'});
+        expect(
+          stream.value,
+          const LiquidGlassHingeState(
+            angleRadians: 1.1,
+            status: LiquidGlassHingeStatus.partiallyOpen,
+          ),
+        );
+        await reading({'angle': 1.1, 'status': 'partiallyOpen'});
+        expect(changes, 1);
+        await reading({'angle': 1.2, 'status': 'partiallyOpen'});
+        expect(changes, 2);
+        expect(builds, 1);
+        await reading({'angle': double.nan, 'status': 'closed'});
+        expect(stream.value?.angleRadians, isNull);
+        await reading(null);
+        expect(stream.value, isNull);
+      } finally {
+        stream.removeListener(second);
+        expect(calls, ['listen']);
+        stream.removeListener(listener);
+      }
+      await tester.pump();
+      expect(calls, ['listen', 'cancel']);
+      expect(stream.value, isNull);
+    },
+    variant: _ios,
+  );
+
+  testWidgets(
+    'only spanning, active divisions separate panes, including zero-width folds',
+    (tester) async {
+      _mockIos(tester);
+      late LiquidGlassWindowGeometry geometry;
+      await tester.pumpWidget(
+        _scope(_size, (context) {
+          geometry = LiquidGlassWindowGeometry.of(context);
+        }),
+      );
+      const side = Rect.fromLTWH(0, 0, 36, 669);
+      const gap = Rect.fromLTWH(455.5, 0, 40, 669);
+      await _emit(tester, {
+        ..._snapshot(_size),
+        'reservedRegions': [
+          _region(gap, 'division', active: true, posture: 'halfOpened'),
+          _region(side, 'occlusion', active: true),
+          _region(_coverBounds, 'occlusion', active: true),
+        ],
+      });
+      expect(geometry.activeOcclusions, hasLength(2));
+      expect(geometry.occlusionSafeInsets(), const EdgeInsets.only(left: 36));
+      expect(
+        geometry.occlusionSafeInsets(const Rect.fromLTWH(0, 0, 951, 64)).right,
+        81,
+      );
+      expect(geometry.hasVerticalDivision, isTrue);
+      expect(geometry.subScreens, const [
+        Rect.fromLTRB(0, 0, 455.5, 669),
+        Rect.fromLTRB(495.5, 0, 951, 669),
+      ]);
+      expect(
+        geometry.subScreenFor(textDirection: TextDirection.rtl),
+        geometry.subScreens.last,
+      );
+      expect(
+        geometry.subScreenFor(anchorPoint: const Offset(458, 80)),
+        geometry.subScreens.first,
+      );
+      await _emit(tester, {
+        ..._snapshot(_size),
+        'reservedRegions': [
+          _region(gap, 'division', active: false, posture: 'flat'),
+          _region(
+            const Rect.fromLTWH(405, 0, 0, 669),
+            'division',
+            active: true,
+          ),
+        ],
+      });
+      expect(
+        geometry.inactiveDivision?.posture,
+        DisplayFeatureState.postureFlat,
+      );
+      expect(geometry.subScreens.first.width, 405);
+      await _emit(tester, {
+        ..._snapshot(_size),
+        'reservedRegions': [
+          _region(gap, 'division', active: false, posture: 'flat'),
+        ],
+      });
+      expect(geometry.activeDivision, isNull);
+      expect(geometry.subScreens, [Offset.zero & _size]);
+    },
+    variant: _ios,
+  );
+
   testWidgets('reads Flutter fold and cutout data with no UIKit traits', (
     tester,
   ) async {

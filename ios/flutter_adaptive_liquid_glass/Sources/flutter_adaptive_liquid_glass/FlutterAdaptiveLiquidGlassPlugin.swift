@@ -34,10 +34,15 @@ public final class FlutterAdaptiveLiquidGlassPlugin: NSObject, FlutterPlugin {
       registrar.addMethodCallDelegate(
         plugin, channel: FlutterMethodChannel(name: name, binaryMessenger: registrar.messenger()))
     }
+    let geometry = AdaptiveLiquidGlassWindowGeometry(registrar: registrar)
     FlutterEventChannel(
       name: "flutter_adaptive_liquid_glass/window-geometry",
       binaryMessenger: registrar.messenger()
-    ).setStreamHandler(AdaptiveLiquidGlassWindowGeometry(registrar: registrar))
+    ).setStreamHandler(geometry)
+    FlutterEventChannel(
+      name: "flutter_adaptive_liquid_glass/hinge",
+      binaryMessenger: registrar.messenger()
+    ).setStreamHandler(AdaptiveLiquidGlassHingeStream(geometry))
     registrar.register(AdaptiveLiquidGlassCapsuleFactory(messenger: registrar.messenger()), withId: "flutter_adaptive_liquid_glass/capsule")
     registrar.register(AdaptiveLiquidGlassSurfaceFactory(messenger: registrar.messenger()), withId: "flutter_adaptive_liquid_glass/surface")
     registrar.register(AdaptiveLiquidGlassValueControlFactory(messenger: registrar.messenger()), withId: "flutter_adaptive_liquid_glass/value-control")

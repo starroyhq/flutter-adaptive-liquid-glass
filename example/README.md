@@ -2,10 +2,10 @@
 
 Standalone iOS/Android showcase for `flutter_adaptive_liquid_glass`. Its dependency
 uses `path: ../`, resolving to the surrounding package checkout. This example
-demonstrates the **0.9.0** component catalog. After release, applications can
-use the hosted `flutter_adaptive_liquid_glass: ^0.9.0` dependency. The example
+demonstrates the **0.12.0** component catalog. After release, applications can
+use the hosted `flutter_adaptive_liquid_glass: ^0.12.0` dependency. The example
 keeps its local path so it tests the same source checkout. See the
-[upgrade notes](../README.md#upgrading-from-08x) and
+[upgrade notes](../doc/release-0.12.0.md) and
 [window geometry guide](../README.md#window-geometry).
 
 Development and the pinned CI jobs use Flutter 3.41.9 / Dart 3.11.5; CI also
@@ -42,13 +42,15 @@ The default entry point is `ComponentCatalogApp`.
 | Search | Flutter search editing and a controlled search scaffold with retained page state |
 
 The **Appearance** action changes System/Light/Dark, the optional custom teal
-palette, rendering mode, reduced motion and reduced transparency. Palette changes
-are independent of appearance. On iOS 26+, tabs remain native even when selecting
-fallback or opaque rendering; use older iOS or Android to inspect fallback tabs.
+palette, rendering mode, reduced motion, reduced transparency and Flutter
+fallback material quality. Try **auto**, **rich**, **simplified** and **opaque**
+on Android with a draft in Search. Quality changes affect Flutter materials
+only. On iOS 26+, tabs stay native in fallback and opaque modes unless UIKit
+moves the tab bar to the vertical bar. Older iOS and Android use Flutter tabs.
 The catalog includes localization delegates for English, simplified/traditional
 Chinese, Japanese and Arabic; explanatory sample text remains English.
 
-The [component coverage matrix](../doc/component-coverage.md) maps all 21
+The [component coverage matrix](../doc/component-coverage.md) maps all 22
 capabilities to implementations and regression sources. Actual execution results
 belong in the [component validation record](../doc/component-validation.md) and
 [interaction validation record](../doc/interaction-validation.md).
@@ -111,20 +113,25 @@ flutter test --no-pub test
 flutter test --no-pub integration_test/components_test.dart -d <device-id>
 ```
 
-The first integration scenario opens a mixed-content sheet, enters a Unicode draft,
+The first integration scenario edits a `TextField` without an external controller
+and toggles reduced transparency twice. The editor, its value and focus must
+survive the change. Android exercises the plugin's real capability reply and
+iOS 26+ exercises native surface removal and restoration.
+
+The second integration scenario opens a mixed-content sheet, enters a Unicode draft,
 opens and closes a nested sheet, verifies the preserved draft and returns to the
 root tab bar. It exercises the compiled application with native views present on
 an applicable runtime. Its Flutter assertions do not prove that every native
 control was drawn correctly or that every UIKit gesture worked; inspect actual
 composition and native interactions separately.
 
-The second forces fallback and exercises slider, switch and stepper gestures,
+The third forces fallback and exercises slider, switch and stepper gestures,
 search submission/clear/theme changes, and a color editor round trip. It uses
 the Flutter SDK's synthetic text-input channel consistently; this avoids a
 Flutter 3.41 driver connection-cache issue after submission and does not claim
 system keyboard or IME acceptance.
 
-The third forces fallback and verifies tap/long-press exclusivity, two independent
+The fourth forces fallback and verifies tap/long-press exclusivity, two independent
 menu triggers followed by reopening, stepper hold/release and actual date-wheel
 scrolling. It also runs in the example Widget suite. The latest interaction
 results and remaining hardware checks are recorded in
@@ -213,8 +220,11 @@ glyph bitmap, and **Bookmark options** uses a two-color PNG. Open both menus,
 including **Move bookmark → Archive bookmark**, and check their separate
 results. **Cycle badge** changes the bookmark badge from 3 to 8, clears it,
 then restores 3. **Switch direction** moves the action groups to the opposite
-edges. Run on iOS 26 or later to see UIKit's shared glass backgrounds and
-system menu presentation.
+edges. **Add actions** crowds the trailing tray. On a phone, drag horizontally
+from **Duplicate** until **Bookmark options** is visible, then select **Move
+bookmark → Archive bookmark**. The drag must leave the edit counter unchanged.
+Use **Remove actions** to restore the original tray. Run on iOS 26 or later to
+see UIKit's shared glass backgrounds and system menu presentation.
 
 ## Native controls probe
 

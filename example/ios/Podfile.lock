@@ -1,6 +1,6 @@
 PODS:
   - Flutter (1.0.0)
-  - flutter_adaptive_liquid_glass (0.11.1):
+  - flutter_adaptive_liquid_glass (0.12.0):
     - Flutter
   - integration_test (0.0.1):
     - Flutter
@@ -20,7 +20,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
-  flutter_adaptive_liquid_glass: 69f2e1b076cd3c4051b6324baf496da8b649b3f6
+  flutter_adaptive_liquid_glass: be34a5756dbf3855d7d6afe1903114a149999c4a
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
 
 PODFILE CHECKSUM: 28f0aba287ea05a0ec01b979758552c5fa8799fb

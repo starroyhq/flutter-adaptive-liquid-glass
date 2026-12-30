@@ -1,3 +1,28 @@
+## 0.12.0
+
+- `LiquidGlassSurface` keeps its Flutter content mounted when the renderer,
+  contrast, transparency or material quality changes, including the first
+  Android capability reply. Uncontrolled editors retain their text, selection,
+  composing range and focus, and scroll views keep their position.
+- Android now registers a plugin for the public low-memory signal. Flutter
+  surfaces support `LiquidGlassMaterialQuality` and
+  `LiquidGlassMaterialCapabilitiesScope`. Simplified blur uses half the
+  requested sigma up to 12; zero skips the filter. Shadows extend beyond the
+  rounded clip and the highlight stays behind the content.
+- Crowded iOS navigation trays scroll to every action, including menus. Trays
+  that fit keep UIKit's immediate press-and-drag selection. The Flutter
+  stand-in under a dialog fits the native 44-point tray.
+- Buttons and menu triggers with `detail` expose their combined label and
+  enabled tap and long-press actions to accessibility services.
+- Native tabs and segments reject late selections on covered or inactive
+  pages. Tabs reserve their initial height, reject events from replaced items
+  and handle programmatic updates after a reselection. On a 320-point layout
+  without side insets, five Flutter tabs and search retain 48-point targets.
+- **Upgrading from 0.11.0:** account for `LiquidGlassButtonSize.bar` in
+  exhaustive switches. `LiquidGlassButtonGroup` accepts `regular` and `bar`;
+  passing `small` throws `ArgumentError`. Change the constraint to `^0.12.0`
+  and rebuild Android and iOS. See the [upgrade guide](doc/release-0.12.0.md).
+
 ## 0.11.1
 
 - `LiquidGlassNavigationBar` lays out its leading actions, centered heading,

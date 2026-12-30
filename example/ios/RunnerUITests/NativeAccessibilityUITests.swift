@@ -659,9 +659,7 @@ final class NativeAccessibilityUITests: XCTestCase {
       trigger.tap()
     }
     XCTAssertTrue(waitUntilHittable(favorite, timeout: 15))
-    XCTAssertFalse(favorite.frame.isEmpty)
-    let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
-      CGVector(dx: favorite.frame.midX - app.frame.minX, dy: favorite.frame.midY - app.frame.minY))
+    let destination = favorite.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.75)).tap()
     expectText("Menu cancellations: 1")
     XCTAssertTrue(waitUntilHittable(trigger))

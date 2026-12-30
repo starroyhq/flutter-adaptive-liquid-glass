@@ -909,7 +909,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     paste.tap()
     expectText("Paste presses: 1")
 
-    app.buttons["Toggle Paste"].tap()
+    let togglePaste = app.buttons["Toggle Paste"]
+    XCTAssertTrue(waitUntilHittable(togglePaste))
+    togglePaste.tap()
     expectText("Paste enabled: false")
     // The same native buttons, updated rather than replaced.
     XCTAssertTrue(copy.exists && paste.exists && cut.exists)
@@ -921,12 +923,14 @@ final class NativeAccessibilityUITests: XCTestCase {
     copy.tap()
     expectText("Last action: copy")
 
-    app.buttons["Toggle Paste"].tap()
+    XCTAssertTrue(waitUntilHittable(togglePaste))
+    togglePaste.tap()
     expectText("Paste enabled: true")
-    XCTAssertTrue(paste.exists)
-    XCTAssertTrue(waitUntil(paste, "enabled == true"))
+    let restoredPaste = app.buttons["rtl-group-paste"]
+    XCTAssertTrue(restoredPaste.waitForExistence(timeout: 10))
+    XCTAssertTrue(waitUntil(restoredPaste, "enabled == true"))
     attachScreen("r3-group-2-enabled")
-    paste.tap()
+    restoredPaste.tap()
     expectText("Paste presses: 2")
     cut.tap()
     expectText("Last action: cut")

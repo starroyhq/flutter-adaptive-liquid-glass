@@ -1,5 +1,13 @@
 ## 0.12.0
 
+- On iPhone Duo, UIKit handles both the vertical and horizontal tab bar.
+  `LiquidGlassAdaptiveTabScaffold` groups navigation icons above the tabs in
+  the system side inset. A posture change can return the same page to a
+  bottom bar without carrying over a side margin or a process-wide fallback.
+- Active folds separate popup content into panes. Alerts and sheets accept
+  `anchorPoint`, and a popover follows its anchor between panes. Use the
+  geometry helpers for layout and `LiquidGlassHinge.listenable` for optional
+  angle input.
 - `LiquidGlassSurface` keeps its Flutter content mounted when the renderer,
   contrast, transparency or material quality changes, including the first
   Android capability reply. Uncontrolled editors retain their text, selection,

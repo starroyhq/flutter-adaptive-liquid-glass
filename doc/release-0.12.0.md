@@ -78,12 +78,33 @@ any controller or focus node it supplies.
   Tab and segment selections received while the route is covered or the app
   inactive do not trigger application callbacks. An unaccepted selection is
   reconciled to the value supplied by the app.
-- The system tab bar reserves its 92-point layout band while icon data is
+- The horizontal system tab bar reserves its 92-point layout band while icon data is
   prepared. Flutter tabs compact the surrounding space when the separate
-  search action would squeeze their touch targets. The existing vertical-bar
-  policy is unchanged.
+  search action would squeeze their touch targets.
 - Flutter buttons and menu triggers with `detail` retain semantic tap and
   long-press actions. An explicit `semanticLabel` replaces the combined label.
+
+### iPhone Duo and folds
+
+On iOS 27.1+ with the iOS 27.1+ SDK, `LiquidGlassTabBar` uses UIKit's
+`UITabBarController` on the vertical edge and at the bottom. The vertical
+host receives the full window height and consumes the space UIKit already
+reserved. Apps can remove the old `preferredVerticalBarBehavior` workaround
+if they want normal automatic placement.
+
+For upper navigation actions on the same edge, pass a
+`LiquidGlassNavigationBar` as the `appBar` of `LiquidGlassAdaptiveTabScaffold`.
+Pass the existing controlled `tabBar` and `body`. Remove manual rail widths
+and orientation checks. Icon actions can join the system stack; text-only
+and custom long-press actions remain in the heading. See the
+[example](../example/lib/duo_example.dart) and [setup](../README.md#iphone-duo).
+
+`LiquidGlassWindowGeometry.subScreens` reports the panes split by active
+divisions. `showLiquidGlassAlert` and `showLiquidGlassSheet` accept an
+optional window-space `anchorPoint`. Popovers track their anchor as it moves
+between panes. Flat folds and camera cutouts do not split a page.
+`LiquidGlassHinge.listenable` reports optional angle and status changes
+separately from layout updates.
 
 ## Verify an upgrade
 

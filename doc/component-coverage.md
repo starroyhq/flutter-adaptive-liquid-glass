@@ -25,9 +25,9 @@ removes package-managed movement independently of material selection.
 
 The native tab bar is an explicit exception to mode selection: iOS 26+ keeps
 the system tab bar, including when the theme requests fallback or opaque
-surfaces. Opaque mode or reduced transparency adds a solid backdrop. Where
-UIKit would put the bar in a screen-edge vertical bar the package falls back
-to Flutter tabs. Regular shared capsules and segments can switch to Flutter
+surfaces. Opaque mode or reduced transparency adds a solid backdrop. UIKit
+places tabs in a full-height host on the vertical edge when requested by the
+window. Regular shared capsules and segments can switch to Flutter
 for large text. Native navigation trays remain 44 points tall.
 
 ## The 22 capabilities
@@ -64,6 +64,15 @@ appearance and accessibility preferences. Example locations below refer to
 | 22 | Scroll edge effect: `LiquidGlassScrollEdgeEffect` | Flutter-drawn in every mode: iOS 26 applies its scroll edge effect to `UIScrollView` only, never to Flutter scrollables | `soft` fades into the page colour, `hard` uses an opaque band with a hairline; per-edge extent; shows only while content is beneath the edge; reduced transparency and high contrast use `hard`; pointers pass through | `GLASS_NEW_CONTROLS` page | [scroll_edge_test.dart](../test/scroll_edge_test.dart) |
 
 ## Compositions
+
+`LiquidGlassAdaptiveTabScaffold` composes a controlled tab bar and an optional
+navigation bar. On iPhone Duo the same system `UITabBarController` presentation
+handles both axes, with `UINavigationController` providing eligible icon actions
+in the upper group. The body consumes the side inset once. See
+[the Duo fixture](../example/lib/duo_example.dart),
+[native tab tests](../test/native_tab_bar_test.dart),
+[pane tests](../test/duo_layout_test.dart) and
+[system-input tests](../example/ios/RunnerUITests/NativeDuoUITests.swift).
 
 `LiquidGlassActionBar` lays out its last action as a prominent
 `LiquidGlassButton` (capability 2) and the earlier ones as one

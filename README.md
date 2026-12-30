@@ -10,7 +10,8 @@ imports use `flutter_adaptive_liquid_glass`, following Dart's
 valid in a pubspec package name.
 
 **0.12.0** keeps edits and scroll positions intact when glass changes, adds
-Android material quality controls, and makes crowded navigation menus reachable.
+Android material quality controls, and uses UIKit's native vertical and
+horizontal [iPhone Duo bars](#iphone-duo).
 See [upgrading from 0.11.x](#upgrading-from-011x), the
 [release notes](doc/release-0.12.0.md) and [changelog](CHANGELOG.md).
 
@@ -56,9 +57,8 @@ a package popup and overlaps native views. See the
 [upgrade notes](#upgrading-from-06x).
 
 The **0.6.1** patch makes a drag on the native slider keep the point where the
-finger pressed the thumb, switches to the Flutter tab bar where UIKit would put
-the tab bar in the vertical bar at the screen edge (iOS 27.1 and later, for
-example on iPhone Duo) so every tab stays reachable, and in debug builds prints
+finger pressed the thumb. It introduced a temporary vertical-bar workaround
+(superseded by [0.12.0](#iphone-duo)) and in debug builds prints
 why a native control draws its Flutter rendering. See the
 [0.6.1 release notes](doc/release-0.6.1.md) and the
 [upgrade notes](#upgrading-from-060-to-061).
@@ -198,9 +198,8 @@ views, wrap it in `LiquidGlassOverlayGuard`. See
 ### Upgrading from 0.6.0 to 0.6.1
 
 `^0.6.0` already includes 0.6.1. Run `flutter pub upgrade`, then rebuild the
-native app. No API changes. On iOS 27.1 and later, where UIKit would put the
-tab bar in the vertical bar at the screen edge, `LiquidGlassTabBar` now draws
-the Flutter tab bar; see [Known limitations](#known-limitations).
+native app. No API changes. See the [current iPhone Duo behavior](#iphone-duo)
+for the replacement of the 0.6.1 vertical-bar workaround.
 
 ### Upgrading from 0.5.x
 
@@ -424,6 +423,8 @@ areas.
 | `displayFeatures` | Flutter's display features together with active UIKit divisions, in Flutter window coordinates |
 | `reservedRegions` | Rectangles with a division or occlusion kind, an `isActive` flag and the reported fold posture |
 | `windowControlMargins` | UIKit guide-adjusted margins for iPad window controls, when available |
+| `activeDivision`, `inactiveDivision`, `activeOcclusions` | Current layout divisions, flat folds and active system obstructions |
+| `subScreens`, `subScreenFor(anchorPoint: ...)` | Panes separated by active folds or hinges, and the nearest pane to a window-space point |
 
 The scope passes the combined `displayFeatures` to its descendants'
 `MediaQuery`. Flutter's `DisplayFeatureSubScreen` can use that list to place
@@ -441,6 +442,70 @@ on iPadOS 26 and later.
 [UIKit reserved regions](https://developer.apple.com/documentation/uikit/uiview/reservedregion) ·
 [iPad window control layout](https://developer.apple.com/videos/play/wwdc2025/282/)
 
+### iPhone Duo
+
+Build with Xcode 27.1 or later. The outer display and the landscape inner
+display can place controls on the side; the portrait inner display normally
+uses horizontal bars. UIKit's current `verticalBarEdge` and the window's
+safe area determine the layout. A camera cutout alone never requests a side
+bar. No hardware identifier, hinge-angle threshold or extra side padding is
+needed.
+
+`LiquidGlassTabBar` in `Scaffold.bottomNavigationBar` can follow the system
+edge directly. Keep that scaffold's interactive content inside `SafeArea`.
+For automatic side clearance and navigation actions above the tabs, use
+`LiquidGlassAdaptiveTabScaffold`:
+
+```dart
+LiquidGlassAdaptiveTabScaffold(
+  appBar: LiquidGlassNavigationBar(
+    title: 'Library',
+    actions: [
+      LiquidGlassAction(
+        id: 'history',
+        label: 'History',
+        icon: Icons.history,
+        sfSymbol: 'clock.arrow.circlepath',
+        onPressed: showHistory,
+      ),
+    ],
+  ),
+  body: SafeArea(child: pages[selectedIndex]),
+  tabBar: LiquidGlassTabBar(
+    items: const [
+      LiquidGlassTabItem(label: 'Today', icon: Icons.sunny, sfSymbol: 'sun.max'),
+      LiquidGlassTabItem(label: 'Saved', icon: Icons.bookmark, sfSymbol: 'bookmark'),
+    ],
+    selectedIndex: selectedIndex,
+    onSelected: (index) => setState(() => selectedIndex = index),
+  ),
+);
+```
+
+A full-height `UITabBarController` occupies the side inset already reserved
+by UIKit. In native mode a `UINavigationController` supplies the upper group
+of trailing icon actions, including system menus. UIKit handles the separate
+groups, selection, compression, accessibility labels and overflow. Leading
+actions, text-only actions and custom long presses stay in the heading.
+The scaffold consumes the system side inset once and preserves the body's
+element as the tabs return to the bottom. Do not add another rail width.
+
+For an active fold, headings avoid the divider and popovers follow the
+anchor's pane as it moves. Alerts and sheets accept `anchorPoint` in logical
+window coordinates. With no anchor, a vertical split uses the leading pane;
+sheets and action sheets use the lower pane on a horizontal split. The modal
+barrier still covers the chosen Navigator. Use `LiquidGlassHinge.listenable`
+for optional continuous input (`angleRadians` and `status`), and use
+`LiquidGlassWindowGeometry` for layout. The sensor is null when unavailable.
+
+[Runnable Duo example](example/README.md#iphone-duo-example) ·
+[Apple: Adjusting bar behavior](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo) ·
+[Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)
+
+| Inner display, landscape | Inner display, portrait |
+| --- | --- |
+| ![System actions and vertical tabs in landscape](doc/images/duo-inner-landscape.webp) | ![System tabs at the bottom in portrait](doc/images/duo-inner-portrait.webp) |
+
 ## Component catalog
 
 The package covers 22 UI capabilities. Icon buttons are a constructor variant;
@@ -453,7 +518,7 @@ paths, constraints and regression sources.
 | Family | Public API |
 | --- | --- |
 | Surfaces and actions | `LiquidGlassSurface`, `LiquidGlassButton`, `LiquidGlassButton.icon`, `LiquidGlassButtonGroup`, `LiquidGlassActionBar` |
-| Navigation and grouping | `LiquidGlassNavigationBar`, `LiquidGlassTabBar`, `LiquidGlassSegmentedControl<T>`, `LiquidGlassToolbar`, `LiquidGlassScrollEdgeEffect` |
+| Navigation and grouping | `LiquidGlassNavigationBar`, `LiquidGlassTabBar`, `LiquidGlassAdaptiveTabScaffold`, `LiquidGlassSegmentedControl<T>`, `LiquidGlassToolbar`, `LiquidGlassScrollEdgeEffect` |
 | Values | `LiquidGlassSlider`, `LiquidGlassSwitch`, `LiquidGlassStepper` |
 | Status | `LiquidGlassActivityIndicator`, `LiquidGlassProgressView` |
 | Picking | `LiquidGlassDatePicker`, `LiquidGlassColorPicker` |
@@ -933,16 +998,13 @@ contents retain Flutter editing, layout and routing in every mode; their
 backgrounds follow the material policy. Value controls use the applicable UIKit,
 SwiftUI or package-owned Flutter control instead of adding a glass wrapper to
 every element.
-**Bottom tabs always use the system `UITabBarController` / `UITabBar` on iOS 26+,**
+**Tabs use the system `UITabBarController` / `UITabBar` on iOS 26+,**
 including `fallback` and `opaque`. They retain UIKit selection, hit testing and
 system accessibility materials. `opaque` or `reduceTransparency` places a solid
 backdrop behind the native bar; no private accessibility APIs are called. Reduced
 motion, high contrast and large text do not replace native tabs with painted tabs.
-On older iOS and Android, bottom tabs follow the table. The one exception on
-iOS 26+ is a tab bar that UIKit would put in the vertical bar at the screen
-edge (iOS 27.1 and later, for example on iPhone Duo): there the package draws
-its Flutter tab bar so every tab can be reached; see
-[Known limitations](#known-limitations).
+On older iOS and Android, bottom tabs follow the table. On [iPhone Duo](#iphone-duo)
+the same native controller type handles both placements.
 
 `native` never forces an unsupported UIKit view. For the other controls,
 `reduceTransparency` and `MediaQuery.highContrast` override the rendering preference
@@ -987,10 +1049,8 @@ Every native control is a package-owned UIKit bridge; no third-party native
 package is involved. The tab bar is a system `UITabBarController` built with
 `UITab`, with text and dot badges; a `trailingAction` is a `UISearchTab`, which
 UIKit draws as the separate round button and which is the prominent tab on
-iOS 27. Where UIKit puts the tab bar in the vertical bar at the screen edge
-(iOS 27.1 and later, for example on iPhone Duo), the system bar would show only
-the selected tab, so the package draws its Flutter tab bar there instead; see
-[Known limitations](#known-limitations). The segmented control is a
+iOS 27. When UIKit requests a vertical bar, the platform view receives the
+height of the window. The segmented control is a
 `UISegmentedControl` exactly as wide as the control. Icon buttons use the same
 glass capsule as text buttons. The native
 material behind `LiquidGlassSurface` is a UIKit view too, because a SwiftUI glass
@@ -1087,8 +1147,8 @@ LiquidGlassTheme(
 )
 ```
 
-`LiquidGlassMode.opaque` also removes the surface shadow. The tab bar stays native on iOS 26 and later in every mode, except where UIKit
-would put it in the vertical bar (see
+`LiquidGlassMode.opaque` also removes the surface shadow. The tab bar stays
+native on iOS 26 and later in every mode (see
 [Rendering policy](#rendering-policy)). Profile pages that combine many native
 controls in profile mode on a device.
 
@@ -1117,17 +1177,10 @@ controls in profile mode on a device.
   native tab bar as the iPad's floating bar of text tabs, with every tab shown,
   rather than the phone's bottom bar. The tab bar has no sidebar form, and
   sheets are at most 640 points wide.
-- From iOS 27.1 UIKit can move tab bars into a vertical bar at the screen edge,
-  as in the iPhone Duo simulator, where the system bar shows only the selected
-  tab in the bar's space. The native tab bar detects this from UIKit's
-  `verticalBarEdge` trait, stays hidden and switches every `LiquidGlassTabBar`
-  to the Flutter tab bar for the rest of the process; until the switch the
-  first bar's band is empty. Debug builds print the reason once. An app that
-  prefers the system bar can return `.disabled` from
-  `preferredVerticalBarBehavior` in its root view controller (iOS 27.1 SDK); in
-  a simulator check this restored the horizontal system tab bar and status
-  bar. iPhone Duo has not been checked on a device.
-- The native tab bar reserves its 92-point layout band while its icons are
+- iPhone Duo's vertical controls require the iOS 27.1 SDK and runtime. The
+  system decides when to condense items. Physical Duo testing remains separate
+  from [simulator checks](example/README.md#iphone-duo-example).
+- The horizontal native tab bar reserves its 92-point layout band while icons are
   prepared. Its first frame can still be empty.
 - `liquidGlassNativeAvailable` reads only the iOS major version and ignores
   `UIDesignRequiresCompatibility`. Custom `OverlayEntry` presentations do not

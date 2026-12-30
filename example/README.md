@@ -45,8 +45,8 @@ The **Appearance** action changes System/Light/Dark, the optional custom teal
 palette, rendering mode, reduced motion, reduced transparency and Flutter
 fallback material quality. Try **auto**, **rich**, **simplified** and **opaque**
 on Android with a draft in Search. Quality changes affect Flutter materials
-only. On iOS 26+, tabs stay native in fallback and opaque modes unless UIKit
-moves the tab bar to the vertical bar. Older iOS and Android use Flutter tabs.
+only. On iOS 26+, tabs stay native in fallback and opaque modes, including
+the vertical bar on iPhone Duo. Older iOS and Android use Flutter tabs.
 The catalog includes localization delegates for English, simplified/traditional
 Chinese, Japanese and Arabic; explanatory sample text remains English.
 
@@ -150,6 +150,45 @@ separately; an iOS 26+ simulator result is not an iOS hardware result. Broader
 local checks used iOS 27; the dedicated CI gate uses actual iOS 26 for the native
 slider scenario below. See [release validation](../doc/release-validation.md)
 for the normal-duration slider result and the remaining platform coverage.
+
+## iPhone Duo example
+
+```sh
+flutter run -d <duo-simulator-id> --target=lib/duo_example.dart
+```
+
+Use Xcode 27.1 or later. The [example](lib/duo_example.dart) gives UIKit
+two navigation actions and four tabs. Tap **History**, select **Profile**,
+and enter a draft. Open the device in landscape and then rotate the inner
+display to portrait. Check that the top and bottom groups share the system
+edge in vertical placement, the tabs return to the bottom in portrait, and
+the content uses the released width. Verify the selection, draft and history
+count when closing the device again. Try the **Appearance** menu and open
+**Review notes** with the device partially folded.
+
+| iPhone Duo simulator, iOS 27.1 | Expected placement |
+| --- | --- |
+| [Cover, 466 × 678](../doc/images/duo-cover.webp) | System actions under the status area, icon tabs at the lower edge |
+| [Inner landscape, 951 × 669](../doc/images/duo-inner-landscape.webp) | One vertical bar, with the full width of the remaining content area |
+| [Partially open, 951 × 669](../doc/images/duo-book.webp) | Two panes; the example places the editor and heading in the leading pane |
+| [Inner portrait, 669 × 951](../doc/images/duo-inner-portrait.webp) | Horizontal tabs with labels; no leftover vertical inset |
+
+For the dedicated UI test, start with a closed Duo simulator, use Xcode 27.3
+and prepare the CocoaPods example as in [Native slider acceptance](#native-slider-acceptance).
+From `example/ios`, run:
+
+```sh
+xcodebuild -workspace Runner.xcworkspace -scheme NativeSliderAcceptance \
+  -configuration Debug -sdk iphonesimulator \
+  -destination "platform=iOS Simulator,id=$GLASS_SIMULATOR_ID" \
+  -parallel-testing-enabled NO -only-testing:RunnerUITests/NativeDuoUITests \
+  FLUTTER_TARGET=lib/duo_example.dart \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG GLASS_DUO_HINGE' \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test
+```
+
+On older Duo runtimes that cannot set the hinge through `XCUIHinge`, use
+Device Hub's pose and rotation controls at each `DUO:` prompt.
 
 ## Window geometry example
 

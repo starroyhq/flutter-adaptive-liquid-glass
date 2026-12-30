@@ -241,6 +241,185 @@ void main() {
 
   for (final direction in TextDirection.values) {
     testWidgets(
+      'a plain Scaffold aligns its cover title and keeps both trays inside the app bar ($direction)',
+      (tester) async {
+        const channel = MethodChannel(
+          'flutter_adaptive_liquid_glass/window-geometry',
+        );
+        final messenger = binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(466, 678);
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+          right: 84,
+          bottom: 34,
+        );
+        addTearDown(tester.view.reset);
+        Widget page({bool buttons = false}) => MaterialApp(
+          builder: (_, child) => LiquidGlassWindowGeometryScope(child: child!),
+          home: Directionality(
+            textDirection: direction,
+            child: LiquidGlassTheme(
+              data: const _NativeTheme(),
+              child: Scaffold(
+                appBar: LiquidGlassNavigationBar(
+                  title: 'Notes',
+                  leading: [
+                    if (buttons)
+                      const LiquidGlassAction(
+                        id: 'back',
+                        label: 'Back',
+                        sfSymbol: 'chevron.backward',
+                      ),
+                  ],
+                  actions: [
+                    if (buttons)
+                      const LiquidGlassAction(
+                        id: 'more',
+                        label: 'More',
+                        sfSymbol: 'ellipsis',
+                      ),
+                  ],
+                ),
+                body: const Text('Page'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(page());
+        await messenger.handlePlatformMessage(
+          channel.name,
+          const StandardMethodCodec().encodeSuccessEnvelope({
+            'width': 466,
+            'height': 678,
+            'verticalBarEdge': 'trailing',
+            'topBarFrame': {
+              'x': 2.333,
+              'y': 24,
+              'width': 379.667,
+              'height': 48,
+            },
+          }),
+          (_) {},
+        );
+        await tester.pumpAndSettle();
+        final title = find.text('Notes');
+        final heading = tester.getRect(title);
+        expect(heading.center.dy, 48);
+        if (direction == TextDirection.ltr) {
+          expect(heading.left, 20);
+        } else {
+          expect(heading.right, 382);
+        }
+        expect(tester.getTopLeft(find.text('Page')).dy, 64);
+        await tester.pumpWidget(page(buttons: true));
+        await tester.pumpAndSettle();
+        final trays = find.byType(UiKitView);
+        expect(trays, findsNWidgets(2));
+        for (final tray in [trays.first, trays.last]) {
+          final rect = tester.getRect(tray);
+          expect(rect.size, const Size.square(48));
+          expect(rect.center.dy, tester.getCenter(title).dy);
+          expect(rect.bottom, lessThanOrEqualTo(64));
+          expect(rect.right, lessThanOrEqualTo(382));
+          expect(rect.overlaps(tester.getRect(title)), isFalse);
+        }
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
+      'the top guide shares the status row without displacing the title ($direction)',
+      (tester) async {
+        const channel = MethodChannel(
+          'flutter_adaptive_liquid_glass/window-geometry',
+        );
+        final messenger = binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(669, 951);
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+          top: 82,
+        );
+        addTearDown(tester.view.reset);
+        const bodyKey = ValueKey('notes-body');
+        final taps = <String>[];
+        LiquidGlassAction item(String id) => LiquidGlassAction(
+          id: id,
+          label: id,
+          sfSymbol: 'star',
+          onPressed: () => taps.add(id),
+        );
+        Widget page(String title) => MaterialApp(
+          builder: (_, child) => LiquidGlassWindowGeometryScope(child: child!),
+          home: Directionality(
+            textDirection: direction,
+            child: LiquidGlassTheme(
+              data: const _NativeTheme(),
+              child: Scaffold(
+                appBar: LiquidGlassNavigationBar(
+                  title: title,
+                  leading: [item('history')],
+                  actions: [item('theme')],
+                ),
+                body: const SizedBox.expand(key: bodyKey),
+              ),
+            ),
+          ),
+        );
+        Future<void> guide(double y, double width) async {
+          await messenger.handlePlatformMessage(
+            channel.name,
+            const StandardMethodCodec().encodeSuccessEnvelope({
+              'width': 669,
+              'height': 951,
+              'topBarFrame': {'x': 16, 'y': y, 'width': width, 'height': 48},
+            }),
+            (_) {},
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await tester.pumpWidget(page('Notes'));
+        await guide(82, 637);
+        final buttons = find.byType(UiKitView);
+        final body = find.byKey(bodyKey);
+        expect(tester.getRect(body).top, 146);
+        expect(tester.getSize(buttons.first), const Size.square(44));
+        await guide(24, 509);
+        final ltr = direction == TextDirection.ltr;
+        final left = ltr ? buttons.first : buttons.last;
+        final right = ltr ? buttons.last : buttons.first;
+        expect(tester.getRect(left), const Rect.fromLTWH(20, 24, 48, 48));
+        expect(tester.getRect(right), const Rect.fromLTWH(477, 24, 48, 48));
+        expect(tester.getCenter(find.text('Notes')), const Offset(334.5, 48));
+        expect(tester.getRect(body).top, 82);
+        expect(tester.getSize(body).width, 669);
+        for (final id in viewIds.reversed.take(2)) {
+          expect(params[id]!['barHeight'], 48);
+          final action = (params[id]!['items'] as List).single['id'] as String;
+          await event('pressed', action, viewId: id);
+        }
+        expect(taps, unorderedEquals(['history', 'theme']));
+        // A status change can move just the guide, without resizing the view.
+        await guide(24, 480);
+        expect(tester.getRect(right).right, 496);
+        expect(tester.getCenter(find.text('Notes')).dx, 334.5);
+        const longTitle =
+            'A very long title that cannot fit between both action groups';
+        await tester.pumpWidget(page(longTitle));
+        final title = tester.getRect(find.text(longTitle));
+        expect(title.left, greaterThan(tester.getRect(left).right));
+        expect(title.right, lessThan(tester.getRect(right).left));
+        expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets(
       'a menu tray scrolls when crowded and restores native drag selection when it fits ($direction)',
       (tester) async {
         addTearDown(tester.view.reset);

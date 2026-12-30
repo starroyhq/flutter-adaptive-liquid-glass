@@ -219,6 +219,7 @@ void main() {
     expect(geometry.horizontalSizeClass, isNull);
     expect(geometry.verticalSizeClass, isNull);
     expect(geometry.verticalBarEdge, isNull);
+    expect(geometry.topBarFrame, isNull);
     expect(geometry.windowControlMargins, isNull);
     expect(geometry.reservedRegions, [
       LiquidGlassReservedRegion(
@@ -326,22 +327,27 @@ void main() {
     await _emit(tester, {
       ..._snapshot(_size),
       'verticalBarEdge': 'trailing',
+      'topBarFrame': {'x': 16, 'y': 24, 'width': 851, 'height': 48},
       'reservedRegions': [_region(_foldBounds, 'division', active: true)],
     });
     expect(geometry.displayFeatures, hasLength(1));
+    expect(geometry.topBarFrame, const Rect.fromLTWH(16, 24, 851, 48));
 
     await tester.pumpWidget(_scope(compact, capture));
     expect(geometry.size, compact);
     expect(geometry.displayFeatures, isEmpty);
     expect(geometry.verticalBarEdge, isNull);
+    expect(geometry.topBarFrame, isNull);
     await _emit(tester, {
       ..._snapshot(compact),
       'horizontalSizeClass': 'compact',
       'verticalBarEdge': 'leading',
+      'topBarFrame': {'x': 16, 'y': 24, 'width': 851, 'height': 48},
     });
     expect(geometry.displayFeatures, isEmpty);
     expect(geometry.horizontalSizeClass, LiquidGlassWindowSizeClass.compact);
     expect(geometry.verticalBarEdge, LiquidGlassVerticalBarEdge.leading);
+    expect(geometry.topBarFrame, isNull);
   }, variant: _ios);
 
   testWidgets(

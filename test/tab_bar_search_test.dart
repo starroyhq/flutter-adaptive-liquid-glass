@@ -58,6 +58,13 @@ void main() {
         }
         final search = find.bySemanticsLabel('Search');
         expect(tester.getSize(search), Size.square(width == 320 ? 52 : 64));
+        final last = tester.getRect(find.bySemanticsLabel('T4'));
+        final button = tester.getRect(search);
+        if (direction == TextDirection.ltr) {
+          expect(button.left, greaterThan(last.right));
+        } else {
+          expect(button.right, lessThan(last.left));
+        }
         await tester.tap(search);
         await tester.pumpAndSettle();
         expect(searches, 1);

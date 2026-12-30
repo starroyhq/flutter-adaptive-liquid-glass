@@ -63,6 +63,7 @@ class LiquidGlassWindowGeometry {
     required this.horizontalSizeClass,
     required this.verticalSizeClass,
     required this.verticalBarEdge,
+    required this.topBarFrame,
     required this.displayFeatures,
     required this.reservedRegions,
     required this.windowControlMargins,
@@ -82,6 +83,12 @@ class LiquidGlassWindowGeometry {
 
   /// UIKit's recommended vertical navigation edge, when available.
   final LiquidGlassVerticalBarEdge? verticalBarEdge;
+
+  /// UIKit's layout guide for a 48-point top bar, in window coordinates.
+  ///
+  /// On supported iPhones this row can share the top inset with the status
+  /// items. [safeArea] still describes where page content can begin.
+  final Rect? topBarFrame;
 
   /// Flutter display features supplemented by active UIKit divisions.
   final List<DisplayFeature> displayFeatures;
@@ -248,6 +255,7 @@ class LiquidGlassWindowGeometry {
       horizontalSizeClass: native?.horizontalSizeClass,
       verticalSizeClass: native?.verticalSizeClass,
       verticalBarEdge: native?.verticalBarEdge,
+      topBarFrame: native?.topBarFrame,
       displayFeatures: List.unmodifiable(features),
       reservedRegions: List.unmodifiable(regions),
       windowControlMargins: native?.windowControlMargins,
@@ -278,6 +286,7 @@ class LiquidGlassWindowGeometry {
       horizontalSizeClass == other.horizontalSizeClass &&
       verticalSizeClass == other.verticalSizeClass &&
       verticalBarEdge == other.verticalBarEdge &&
+      topBarFrame == other.topBarFrame &&
       windowControlMargins == other.windowControlMargins &&
       listEquals(displayFeatures, other.displayFeatures) &&
       listEquals(reservedRegions, other.reservedRegions);
@@ -384,6 +393,7 @@ class _NativeWindowGeometry {
     required this.horizontalSizeClass,
     required this.verticalSizeClass,
     required this.verticalBarEdge,
+    required this.topBarFrame,
     required this.regions,
     required this.windowControlMargins,
   });
@@ -392,6 +402,7 @@ class _NativeWindowGeometry {
   final LiquidGlassWindowSizeClass? horizontalSizeClass;
   final LiquidGlassWindowSizeClass? verticalSizeClass;
   final LiquidGlassVerticalBarEdge? verticalBarEdge;
+  final Rect? topBarFrame;
   final List<LiquidGlassReservedRegion> regions;
   final EdgeInsets? windowControlMargins;
 
@@ -407,6 +418,7 @@ class _NativeWindowGeometry {
       return null;
     }
     final regions = value['reservedRegions'];
+    final bar = _rect(value['topBarFrame']);
     return _NativeWindowGeometry(
       size: Size(width, height),
       horizontalSizeClass: _sizeClass(value['horizontalSizeClass']),
@@ -416,6 +428,15 @@ class _NativeWindowGeometry {
         'trailing' => LiquidGlassVerticalBarEdge.trailing,
         _ => null,
       },
+      topBarFrame:
+          bar != null &&
+              !bar.isEmpty &&
+              bar.left >= 0 &&
+              bar.top >= 0 &&
+              bar.right <= width &&
+              bar.bottom <= height
+          ? bar
+          : null,
       regions: regions is List<Object?>
           ? regions.map(_reservedRegion).nonNulls.toList()
           : const [],
@@ -438,23 +459,10 @@ class _NativeWindowGeometry {
       _ => null,
     };
     final active = value['active'];
-    final x = _finite(value['x']);
-    final y = _finite(value['y']);
-    final width = _finite(value['width']);
-    final height = _finite(value['height']);
-    if (kind == null ||
-        active is! bool ||
-        x == null ||
-        y == null ||
-        width == null ||
-        height == null ||
-        width < 0 ||
-        height < 0 ||
-        (width == 0 && height == 0)) {
-      return null;
-    }
+    final bounds = _rect(value);
+    if (kind == null || active is! bool || bounds == null) return null;
     return LiquidGlassReservedRegion(
-      bounds: Rect.fromLTWH(x, y, width, height),
+      bounds: bounds,
       kind: kind,
       isActive: active,
       posture: switch (value['posture']) {
@@ -463,6 +471,24 @@ class _NativeWindowGeometry {
         _ => DisplayFeatureState.unknown,
       },
     );
+  }
+
+  static Rect? _rect(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final x = _finite(value['x']);
+    final y = _finite(value['y']);
+    final width = _finite(value['width']);
+    final height = _finite(value['height']);
+    if (x == null ||
+        y == null ||
+        width == null ||
+        height == null ||
+        width < 0 ||
+        height < 0 ||
+        (width == 0 && height == 0)) {
+      return null;
+    }
+    return Rect.fromLTWH(x, y, width, height);
   }
 
   static EdgeInsets? _insets(Object? value) {

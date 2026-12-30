@@ -332,11 +332,18 @@ void main() {
     expect(last, id);
   }, variant: _ios);
 
-  testWidgets('a tab without a symbol sends its glyphs as bitmaps', (
+  testWidgets('tabs and independent actions can use portable glyphs', (
     tester,
   ) async {
+    var presses = 0;
     await tester.pumpWidget(
       host(
+        action: LiquidGlassAction(
+          id: 'create',
+          label: 'Create',
+          icon: Icons.add,
+          onPressed: () => presses++,
+        ),
         items: const [
           LiquidGlassTabItem(
             label: 'Alpha',
@@ -370,6 +377,12 @@ void main() {
     // A symbol tab needs neither.
     final symbolTab = (views[last]!['tabs'] as List)[0] as Map;
     expect(symbolTab.containsKey('scale'), isFalse);
+    final action = views[last]!['action'] as Map;
+    expect(action['symbol'], isNull);
+    expect(action['label'], 'Create');
+    expect(action['png'], isA<Uint8List>());
+    await send('actionPressed');
+    expect(presses, 1);
   }, variant: _ios);
   testWidgets('the bar follows the ambient text direction', (tester) async {
     Widget directed(TextDirection direction) =>
@@ -407,13 +420,39 @@ void main() {
       ),
     );
 
-    Future<void> measure(WidgetTester tester, Size size, String? edge) async {
+    Future<void> measure(
+      WidgetTester tester,
+      Size size,
+      String? edge, {
+      Rect? topBar,
+      Rect? fold,
+      String? horizontalSizeClass,
+    }) async {
       await binding.defaultBinaryMessenger.handlePlatformMessage(
         channel.name,
         const StandardMethodCodec().encodeSuccessEnvelope({
           'width': size.width,
           'height': size.height,
           'verticalBarEdge': edge,
+          'horizontalSizeClass': ?horizontalSizeClass,
+          if (topBar != null)
+            'topBarFrame': {
+              'x': topBar.left,
+              'y': topBar.top,
+              'width': topBar.width,
+              'height': topBar.height,
+            },
+          if (fold != null)
+            'reservedRegions': [
+              {
+                'kind': 'division',
+                'active': true,
+                'x': fold.left,
+                'y': fold.top,
+                'width': fold.width,
+                'height': fold.height,
+              },
+            ],
         }),
         (_) {},
       );
@@ -428,6 +467,248 @@ void main() {
         child: LiquidGlassWindowGeometryScope(child: child!),
       ),
       home: LiquidGlassTheme(data: const _NativeTheme(), child: page),
+    );
+
+    testWidgets(
+      'a host that disables vertical bars gets one shared status row',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const content = ValueKey('page');
+        const title = 'Notes';
+        final page = LiquidGlassAdaptiveTabScaffold(
+          appBar: LiquidGlassNavigationBar(
+            title: title,
+            leading: [
+              LiquidGlassAction(
+                id: 'history',
+                label: 'History',
+                sfSymbol: 'clock',
+                onPressed: () {},
+              ),
+            ],
+            actions: [
+              LiquidGlassAction(
+                id: 'theme',
+                label: 'Theme',
+                sfSymbol: 'paintpalette',
+                onPressed: () {},
+              ),
+            ],
+          ),
+          body: const SafeArea(child: SizedBox.expand(key: content)),
+          tabBar: LiquidGlassTabBar(
+            items: _items,
+            selectedIndex: 1,
+            onSelected: (_) {},
+          ),
+        );
+        final buttons = find.byWidgetPredicate(
+          (widget) =>
+              widget is UiKitView && widget.viewType != NativeTabBar.viewType,
+        );
+        // These measurements are only for an explicit host opt-out. With
+        // automatic placement the same cover uses the system side bar.
+        for (final (size, guide, sizeClass) in const [
+          (Size(466, 678), Rect.fromLTRB(2.333, 24, 266, 72), 'compact'),
+          (Size(951, 669), Rect.fromLTRB(16, 24, 807, 72), 'regular'),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpWidget(
+            scoped(page, const EdgeInsets.only(top: 82, bottom: 34)),
+          );
+          await measure(
+            tester,
+            size,
+            null,
+            topBar: guide,
+            horizontalSizeClass: sizeClass,
+          );
+          expect(
+            tester.getRect(buttons.first),
+            const Rect.fromLTWH(20, 24, 48, 48),
+          );
+          expect(
+            tester.getRect(buttons.last),
+            Rect.fromLTWH(guide.right - 48, 24, 48, 48),
+          );
+          final heading = tester.getRect(find.text(title));
+          expect(heading.center.dy, guide.center.dy);
+          if (sizeClass == 'compact') {
+            expect(heading.left, 80);
+          } else {
+            expect(heading.center.dx, size.width / 2);
+          }
+          expect(
+            tester.getRect(find.byKey(content)),
+            Rect.fromLTRB(0, 82, size.width, size.height - 92),
+          );
+          expect(tester.getSize(nativeBar), Size(size.width, 92));
+          expect(views[last]!['verticalOnLeft'], isNull);
+          expect(views[last]!['currentIndex'], 1);
+          expect(find.byType(FallbackSelectionTrack), findsNothing);
+        }
+        const cover = Size(466, 678);
+        tester.view.physicalSize = cover;
+        await tester.pumpWidget(
+          scoped(page, const EdgeInsets.only(right: 84, bottom: 34)),
+        );
+        await measure(
+          tester,
+          cover,
+          'trailing',
+          topBar: const Rect.fromLTRB(2.333, 24, 382, 72),
+          horizontalSizeClass: 'compact',
+        );
+        expect(buttons, findsNothing);
+        expect(views[last]!['verticalOnLeft'], isFalse);
+        expect(
+          (views[last]!['leadingBarActions'] as List).single['id'],
+          'history',
+        );
+        expect((views[last]!['barActions'] as List).single['id'], 'theme');
+        expect(views[last]!['currentIndex'], 1);
+        expect(
+          tester.getRect(nativeBar),
+          const Rect.fromLTRB(382, 0, 466, 678),
+        );
+        expect(
+          tester.getRect(find.byKey(content)),
+          const Rect.fromLTRB(0, 82, 382, 644),
+        );
+        expect(find.byType(FallbackSelectionTrack), findsNothing);
+      },
+      variant: _ios,
+    );
+
+    testWidgets(
+      'a vertical bar leaves a leading title in the top guide and reserves the side once',
+      (tester) async {
+        const size = Size(951, 669);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        const body = ValueKey('safe-page');
+        for (final direction in TextDirection.values) {
+          await tester.pumpWidget(
+            scoped(
+              Directionality(
+                textDirection: direction,
+                child: LiquidGlassAdaptiveTabScaffold(
+                  appBar: const LiquidGlassNavigationBar(title: 'Notes'),
+                  body: const SafeArea(child: SizedBox.expand(key: body)),
+                  tabBar: LiquidGlassTabBar(
+                    items: _items,
+                    selectedIndex: 0,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+              const EdgeInsets.only(right: 84, bottom: 34),
+            ),
+          );
+          await measure(
+            tester,
+            size,
+            'trailing',
+            topBar: const Rect.fromLTWH(16, 24, 851, 48),
+          );
+          final title = tester.getRect(find.text('Notes'));
+          expect(title.center.dy, 48);
+          if (direction == TextDirection.ltr) {
+            expect(title.left, 20);
+          } else {
+            expect(title.right, 867);
+          }
+          expect(
+            tester.getRect(find.byKey(body)),
+            const Rect.fromLTRB(0, 82, 867, 635),
+          );
+          expect(
+            tester.getRect(nativeBar),
+            const Rect.fromLTWH(867, 0, 84, 669),
+          );
+          expect(views[last]!['verticalOnLeft'], isFalse);
+        }
+      },
+      variant: _ios,
+    );
+
+    testWidgets(
+      'a guided long title and text actions stay clear of an active fold in either direction',
+      (tester) async {
+        const size = Size(951, 669);
+        const bar = Rect.fromLTWH(16, 24, 851, 48);
+        const gap = Rect.fromLTWH(455.5, 0, 40, 669);
+        const title = 'Field notes from the northwestern coast on a winter day';
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final trays = find.byWidgetPredicate(
+          (widget) =>
+              widget is UiKitView && widget.viewType != NativeTabBar.viewType,
+        );
+        for (final direction in TextDirection.values) {
+          await tester.pumpWidget(
+            scoped(
+              Directionality(
+                textDirection: direction,
+                child: LiquidGlassAdaptiveTabScaffold(
+                  appBar: LiquidGlassNavigationBar(
+                    title: title,
+                    subtitle: 'Archive',
+                    leading: [
+                      LiquidGlassAction(
+                        id: 'cancel',
+                        label: 'Cancel',
+                        onPressed: () {},
+                      ),
+                    ],
+                    actions: [
+                      LiquidGlassAction(
+                        id: 'save',
+                        label: 'Save',
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  body: const SizedBox.expand(),
+                  tabBar: LiquidGlassTabBar(
+                    items: _items,
+                    selectedIndex: 0,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+              const EdgeInsets.only(right: 84, bottom: 34),
+            ),
+          );
+          await measure(tester, size, 'trailing', topBar: bar, fold: gap);
+          final before = tester.getRect(trays.first);
+          final after = tester.getRect(trays.last);
+          final heading = tester.getRect(find.text(title));
+          expect(before.height, 48);
+          expect(after.height, 48);
+          expect(heading.overlaps(gap), isFalse);
+          expect(tester.getRect(find.text('Archive')).overlaps(gap), isFalse);
+          if (direction == TextDirection.ltr) {
+            expect(heading.left, greaterThan(before.right));
+            expect(heading.right, lessThanOrEqualTo(gap.left));
+            expect(after.left, greaterThanOrEqualTo(gap.right));
+          } else {
+            expect(heading.right, lessThan(before.left));
+            expect(heading.left, greaterThanOrEqualTo(gap.right));
+            expect(after.right, lessThanOrEqualTo(gap.left));
+          }
+          await measure(tester, size, 'trailing', topBar: bar);
+          expect(
+            tester.getRect(find.text(title)).width,
+            greaterThan(heading.width),
+          );
+          expect(tester.takeException(), isNull);
+        }
+      },
+      variant: _ios,
     );
 
     for (final adaptive in [false, true]) {
@@ -477,6 +758,7 @@ void main() {
             const Rect.fromLTWH(0, 0, 382, 644),
           );
           expect(views[last]!['glassOverflow'], 0);
+          expect(views[last]!['verticalOnLeft'], isFalse);
           expect(find.byType(FallbackSelectionTrack), findsNothing);
           final viewer = last;
           final context = tester.element(find.byKey(bodyKey));
@@ -517,12 +799,14 @@ void main() {
           expect(tester.getSize(find.byKey(bodyKey)).width, 669);
           expect(views[last]!['currentIndex'], 2);
           expect(views[last]!['glassOverflow'], 20);
+          expect(views[last]!.containsKey('verticalOnLeft'), isFalse);
           expect(tester.state(find.byType(EditableText)), same(editor));
           expect(find.text('Keep my draft'), findsOneWidget);
           expect(find.byType(FallbackSelectionTrack), findsNothing);
           await tester.pumpWidget(app(const EdgeInsets.only(left: 72)));
           await measure(tester, portrait, 'leading');
           expect(tester.getRect(nativeBar), const Rect.fromLTWH(0, 0, 72, 951));
+          expect(views[last]!['verticalOnLeft'], isTrue);
           await measure(tester, portrait, null);
           expect(tester.getSize(nativeBar).height, 92);
           expect(find.byType(FallbackSelectionTrack), findsNothing);
@@ -535,7 +819,7 @@ void main() {
     }
 
     testWidgets(
-      'the vertical controller receives native actions, badges and menus',
+      'both navigation groups reach the vertical controller with their own menus',
       (tester) async {
         const size = Size(951, 669);
         addTearDown(tester.view.reset);
@@ -548,6 +832,25 @@ void main() {
             appBar: show
                 ? LiquidGlassNavigationBar(
                     title: 'Notes',
+                    leading: [
+                      LiquidGlassAction(
+                        id: 'back',
+                        label: 'Back',
+                        sfSymbol: 'chevron.backward',
+                        onPressed: () => received.add('back'),
+                      ),
+                      LiquidGlassAction(
+                        id: 'folder',
+                        label: 'Folder',
+                        sfSymbol: 'folder',
+                        menu: LiquidGlassNavigationMenu(
+                          items: const [
+                            LiquidGlassMenuItem(label: 'All', value: 'all'),
+                          ],
+                          onSelected: received.add,
+                        ),
+                      ),
+                    ],
                     actions: [
                       LiquidGlassAction(
                         id: 'history',
@@ -584,26 +887,112 @@ void main() {
         await tester.pumpWidget(app(true));
         await tester.pumpAndSettle();
         final id = last;
+        final leading = views[id]!['leadingBarActions'] as List;
+        expect(leading.map((a) => a['id']), ['back', 'folder']);
         final actions = views[id]!['barActions'] as List;
         expect(actions.map((a) => a['id']), ['history', 'theme']);
         expect(actions.first['badge'], '2');
         expect(find.byType(UiKitView), findsOneWidget);
         expect(find.byType(FallbackSelectionTrack), findsNothing);
+        await send('barAction', {'id': 'back'});
+        await send('barAction', {'id': 'folder', 'selection': 0});
         await send('barAction', {'id': 'history'});
         await send('barAction', {'id': 'theme', 'selection': 0});
         await send('barAction', {'id': 'theme', 'selection': 999});
         await tester.pumpWidget(app(true));
         await tester.pumpAndSettle();
         expect(last, id);
-        expect(received, ['history', 'dark']);
+        expect(received, ['back', 'all', 'history', 'dark']);
         try {
           binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+          await send('barAction', {'id': 'back'});
+          await send('barAction', {'id': 'folder', 'selection': 0});
           await send('barAction', {'id': 'history'});
           await send('barAction', {'id': 'theme', 'selection': 0});
-          expect(received, ['history', 'dark']);
+          expect(received, ['back', 'all', 'history', 'dark']);
         } finally {
           binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
         }
+      },
+      variant: _ios,
+    );
+
+    testWidgets(
+      'a leading-only group moves with the bar and leaves text in the heading',
+      (tester) async {
+        const size = Size(466, 678);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        final calls = <String>[];
+        Widget app({bool text = false, String badge = '1'}) => scoped(
+          LiquidGlassAdaptiveTabScaffold(
+            appBar: LiquidGlassNavigationBar(
+              title: '',
+              leading: [
+                LiquidGlassAction(
+                  id: 'back',
+                  label: 'Back',
+                  sfSymbol: 'chevron.backward',
+                  badge: badge,
+                  onPressed: () => calls.add('back $text'),
+                ),
+                if (text)
+                  LiquidGlassAction(
+                    id: 'cancel',
+                    label: 'Cancel',
+                    onPressed: () => calls.add('cancel'),
+                  ),
+              ],
+            ),
+            body: const TextField(),
+            tabBar: LiquidGlassTabBar(
+              items: _items,
+              selectedIndex: 1,
+              onSelected: (_) {},
+            ),
+          ),
+          const EdgeInsets.only(right: 84),
+        );
+        final heading = find.byType(LiquidGlassNavigationBar);
+        await tester.pumpWidget(app());
+        await measure(tester, size, 'trailing');
+        final initial = last;
+        expect(heading, findsNothing);
+        expect(views[initial]!['barActions'], isEmpty);
+        expect(
+          (views[initial]!['leadingBarActions'] as List).single['id'],
+          'back',
+        );
+        await send('barAction', {'id': 'back'});
+        await tester.pumpWidget(app(text: true));
+        await tester.pumpAndSettle();
+        expect(last, initial);
+        expect(
+          tester.widget<LiquidGlassNavigationBar>(heading).leading.single.id,
+          'cancel',
+        );
+        await send('barAction', {'id': 'cancel'});
+        await send('barAction', {'id': 'back'});
+        expect(calls, ['back false', 'back true']);
+        await tester.pumpWidget(app(text: true, badge: '2'));
+        await tester.pumpAndSettle();
+        expect(last, isNot(initial));
+        expect(
+          (views[last]!['leadingBarActions'] as List).single['badge'],
+          '2',
+        );
+        await measure(tester, size, null);
+        expect(
+          tester
+              .widget<LiquidGlassNavigationBar>(heading)
+              .leading
+              .map((a) => a.id),
+          ['back', 'cancel'],
+        );
+        expect(views[last]!.containsKey('leadingBarActions'), isFalse);
+        expect(views[last]!.containsKey('barActions'), isFalse);
+        expect(views[last]!['currentIndex'], 1);
       },
       variant: _ios,
     );

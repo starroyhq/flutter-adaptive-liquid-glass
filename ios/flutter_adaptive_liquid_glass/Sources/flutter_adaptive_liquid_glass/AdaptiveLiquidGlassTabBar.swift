@@ -154,6 +154,7 @@ private struct AdaptiveTabItem {
 private struct AdaptiveTabBarConfiguration {
   let tabs: [AdaptiveTabItem]
   let action: AdaptiveTabItem?
+  let leadingBarActions: [[String: Any]]
   let barActions: [[String: Any]]
   let currentIndex: Int
   let selectedItemColor: UIColor?
@@ -161,12 +162,15 @@ private struct AdaptiveTabBarConfiguration {
   let userInterfaceStyle: UIUserInterfaceStyle
   /// Flutter's text direction, independent of the device language.
   let rightToLeft: Bool
+  /// Physical edge of the vertical viewport. Nil for a bottom bar.
+  let verticalOnLeft: Bool?
   let glassOverflow: CGFloat
 
   init(_ arguments: [String: Any]) {
     let tabs = (arguments["tabs"] as? [[String: Any]] ?? []).map(AdaptiveTabItem.init)
     self.tabs = tabs
     action = (arguments["action"] as? [String: Any]).map(AdaptiveTabItem.init)
+    leadingBarActions = arguments["leadingBarActions"] as? [[String: Any]] ?? []
     barActions = arguments["barActions"] as? [[String: Any]] ?? []
     let requested = (arguments["currentIndex"] as? NSNumber)?.intValue ?? 0
     currentIndex = min(max(0, requested), max(tabs.count - 1, 0))
@@ -178,6 +182,7 @@ private struct AdaptiveTabBarConfiguration {
     }
     glassOverflow = max(0, CGFloat((arguments["glassOverflow"] as? NSNumber)?.doubleValue ?? 0))
     rightToLeft = arguments["rtl"] as? Bool == true
+    verticalOnLeft = arguments["verticalOnLeft"] as? Bool
   }
 
   private static func color(_ value: Any?) -> UIColor? {
@@ -272,6 +277,7 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     super.didMoveToWindow()
     guard window != nil else { return }
     attach(to: hostViewController())
+    setNeedsLayout()
     // A reattached bar can fall back to the appearance's baked-in colors.
     applyUserInterfaceStyle()
     applySelectedTintColor()
@@ -378,9 +384,14 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   private func makeTabContentController() -> UIViewController {
     let controller = UIViewController()
     controller.view.backgroundColor = .clear
-    guard !configuration.barActions.isEmpty else { return controller }
-    // UIKit combines the navigation items and tabs into one system vertical
-    // region. A standalone UINavigationBar cannot participate in that layout.
+    guard !configuration.leadingBarActions.isEmpty || !configuration.barActions.isEmpty else {
+      return controller
+    }
+    // Preserve the two navigation groups. UIKit arranges them relative to the
+    // tabs and owns compression and overflow. The right-hand array starts at
+    // the outer edge, whereas Flutter supplies both lists in reading order.
+    controller.navigationItem.leftBarButtonItems =
+      configuration.leadingBarActions.compactMap(makeBarItem)
     controller.navigationItem.rightBarButtonItems =
       configuration.barActions.reversed().compactMap(makeBarItem)
     let navigation = UINavigationController(rootViewController: controller)
@@ -482,14 +493,31 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
 
   private func embedTabBarControllerView() {
     guard let controllerView = tabBarController.view else { return }
-    controllerView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(controllerView)
+    if configuration.verticalOnLeft != nil {
+      clipsToBounds = true
+      return
+    }
+    controllerView.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
       controllerView.leadingAnchor.constraint(equalTo: leadingAnchor),
       controllerView.trailingAnchor.constraint(equalTo: trailingAnchor),
       controllerView.topAnchor.constraint(equalTo: topAnchor),
       controllerView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    guard let left = configuration.verticalOnLeft else { return }
+    // A controller only as wide as the side inset compresses the tab capsule
+    // and moves its center away from the status bar. Let UIKit lay out at
+    // the host's width, with only the reserved strip visible and interactive.
+    let host = tabBarController.parent?.viewIfLoaded ?? window
+    let width = max(bounds.width, host?.bounds.width ?? 0)
+    tabBarController.view.frame = CGRect(
+      x: left ? bounds.minX : bounds.maxX - width, y: bounds.minY,
+      width: width, height: bounds.height)
   }
 
   /// The tab bar draws its tint from several levels of the hierarchy, so the

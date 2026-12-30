@@ -31,7 +31,8 @@ class NativeTabBar extends StatefulWidget {
     required this.onTabSelected,
     this.action,
     this.onActionPressed,
-    this.vertical = false,
+    this.verticalOnLeft,
+    this.leadingBarActions = const [],
     this.barActions = const [],
   });
 
@@ -44,8 +45,12 @@ class NativeTabBar extends StatefulWidget {
   final NativeTabItem? action;
   final VoidCallback? onActionPressed;
 
-  /// The full-height system bar shares the vertical edge with UIKit actions.
-  final bool vertical;
+  /// The physical side of the platform view, independent of text direction.
+  /// Null for a horizontal tab bar.
+  final bool? verticalOnLeft;
+  bool get vertical => verticalOnLeft != null;
+
+  final List<LiquidGlassAction> leadingBarActions;
   final List<LiquidGlassAction> barActions;
 
   /// The platform view type registered by the iOS plugin.
@@ -69,6 +74,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
   List<Map<String, Object?>>? _tabs;
   Map<String, Object?>? _action;
+  List<Map<String, Object?>> _leadingBarItems = const [];
   List<Map<String, Object?>> _barItems = const [];
   Map<String, Map<int, String>> _menuValues = const {};
   int _payloadVersion = 0;
@@ -81,7 +87,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
   static int _structureOf(NativeTabBar bar) => Object.hashAll([
     for (final item in bar.items) item.structuralSignature,
     bar.action?.structuralSignature,
-    bar.vertical,
+    bar.verticalOnLeft,
   ]);
 
   // Callbacks are resolved from the current widget at dispatch time. A new
@@ -127,6 +133,10 @@ class _NativeTabBarState extends State<NativeTabBar> {
     super.didUpdateWidget(oldWidget);
     final structure = _structureOf(widget), badges = _badgesOf(widget);
     if (structure != _structure ||
+        !_sameBarActions(
+          oldWidget.leadingBarActions,
+          widget.leadingBarActions,
+        ) ||
         !_sameBarActions(oldWidget.barActions, widget.barActions)) {
       _structure = structure;
       _badges = badges;
@@ -216,14 +226,17 @@ class _NativeTabBarState extends State<NativeTabBar> {
     }
 
     final action = widget.action;
-    final barItems = widget.barActions.map(barItem).toList();
-    final tabs = await Future.wait(widget.items.map(payload));
-    final actionPayload = action == null ? null : await payload(action);
-    final barPayload = await Future.wait(barItems);
+    final (tabs, actionPayload, leadingPayload, barPayload) = await (
+      Future.wait(widget.items.map(payload)),
+      action == null ? Future<Map<String, Object?>?>.value() : payload(action),
+      Future.wait(widget.leadingBarActions.map(barItem)),
+      Future.wait(widget.barActions.map(barItem)),
+    ).wait;
     if (!mounted || request != _payloadRequest) return;
     setState(() {
       _tabs = tabs;
       _action = actionPayload;
+      _leadingBarItems = leadingPayload;
       _barItems = barPayload;
       _menuValues = menuValues;
       _payloadVersion = request;
@@ -265,7 +278,9 @@ class _NativeTabBarState extends State<NativeTabBar> {
         if (arguments is! Map || !LiquidGlassFeedback.canInteract(context)) {
           return;
         }
-        for (final item in widget.barActions) {
+        for (final item in widget.leadingBarActions.followedBy(
+          widget.barActions,
+        )) {
           if (item.id != arguments['id']) continue;
           final menu = item.menu;
           if (menu == null &&
@@ -355,7 +370,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
           'brightness': dark ? 'dark' : 'light',
           'rtl': rtl,
           'glassOverflow': widget.vertical ? 0.0 : NativeTabBar.glassOverflow,
-          if (widget.vertical) 'barActions': _barItems,
+          if (widget.vertical) ...{
+            'verticalOnLeft': widget.verticalOnLeft,
+            'leadingBarActions': _leadingBarItems,
+            'barActions': _barItems,
+          },
           'suppressed': route.suppressed,
           'popupOwner': route.popupOwner,
         },

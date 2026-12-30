@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/cupertino.dart' show CupertinoTheme;
 import 'package:flutter/material.dart';
 
 import 'controls.dart';
@@ -54,9 +55,10 @@ class LiquidGlassTabBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
-  /// A separate round button after the tabs, such as search. It never
-  /// changes the selected tab. On iOS 26 it is the tab bar's own search-style
-  /// item; its icon defaults to a magnifying glass.
+  /// An independent button such as search. On a bottom bar it follows the
+  /// tabs: on the right in LTR and the left in RTL. UIKit controls placement
+  /// on a vertical bar. Pressing it leaves the selected tab unchanged.
+  /// Supply an `sfSymbol` or `icon` to replace the default magnifying glass.
   final LiquidGlassAction? trailingAction;
 
   @override
@@ -73,9 +75,12 @@ class LiquidGlassTabBar extends StatelessWidget {
     final glassTheme = LiquidGlassTheme.of(context);
     final slot = _SideTabSlot.maybeOf(context);
     final placement = slot?.placement ?? _SidePlacement.of(context);
+    final action = trailingAction;
+    final actionIcon = action?.icon ?? Icons.search;
     final native = NativeVisibility(
       child: NativeTabBar(
-        vertical: placement != null,
+        verticalOnLeft: placement?.left,
+        leadingBarActions: slot?.leading ?? const [],
         barActions: slot?.actions ?? const [],
         items: [
           for (final item in items)
@@ -89,19 +94,21 @@ class LiquidGlassTabBar extends StatelessWidget {
         ],
         // Debug builds assert the range; keep the native bar valid in release.
         currentIndex: selectedIndex.clamp(0, items.length - 1),
-        action: trailingAction == null
+        action: action == null
             ? null
             : nativeTabItem(
-                label: trailingAction!.label,
-                icon: trailingAction!.icon ?? Icons.search,
-                sfSymbol: trailingAction!.sfSymbol ?? 'magnifyingglass',
+                label: action.label,
+                icon: actionIcon,
+                sfSymbol:
+                    action.sfSymbol ??
+                    (actionIcon == Icons.search ? 'magnifyingglass' : null),
               ),
-        onActionPressed: trailingAction?.onPressed == null
+        onActionPressed: action?.onPressed == null
             ? null
             : () {
                 if (!LiquidGlassFeedback.canInteract(context)) return;
                 LiquidGlassFeedback.tap(context);
-                trailingAction!.onPressed!();
+                action!.onPressed!();
               },
         selectedItemColor:
             glassTheme.colors.selectedForeground ??
@@ -385,10 +392,14 @@ class LiquidGlassNavigationBar extends StatelessWidget
   @override
   Size get preferredSize => const Size.fromHeight(64);
 
-  @override
-  Widget build(BuildContext context) => withWindowGeometry(context, _build);
+  // Keep the same clearance below the controls as the ordinary 64pt heading.
+  static const _bottomGap = (64 - NativeButtonLayout.barHeight) / 2;
 
-  Widget _build(BuildContext context) {
+  @override
+  Widget build(BuildContext context) =>
+      withWindowGeometry(context, (_) => LayoutBuilder(builder: _build));
+
+  Widget _build(BuildContext context, BoxConstraints constraints) {
     final theme = Theme.of(context);
     final glassColors = LiquidGlassTheme.of(context).colors;
     final foreground = glassColors.foreground ?? theme.colorScheme.onSurface;
@@ -405,88 +416,125 @@ class LiquidGlassNavigationBar extends StatelessWidget
     final margin = nativeMode && ios
         ? (media.size.width >= 414 ? 20.0 : 16.0)
         : 12.0;
-    final band = Rect.fromLTWH(
-      0,
-      media.padding.top,
-      media.size.width,
-      preferredSize.height,
-    );
+    final fullWidth = (constraints.maxWidth - geometry.size.width).abs() < 1;
+    final frame = geometry.topBarFrame;
+    final sharedRow = frame != null && frame.bottom <= media.padding.top;
+    final vertical = !sharedRow && geometry.verticalBarEdge != null;
+    // A top bar may share the status row. On an ordinary iPhone the guide
+    // sits below the status bar; a nested pane has its own local coordinates.
+    final guided =
+        fullWidth &&
+        frame != null &&
+        frame.height >= NativeButtonLayout.minimumHit &&
+        frame.height <= constraints.maxHeight &&
+        frame.width >= NativeButtonLayout.minimumHit &&
+        (sharedRow || vertical);
+    final band = guided
+        ? frame
+        : Rect.fromLTWH(
+            0,
+            media.padding.top,
+            media.size.width,
+            preferredSize.height,
+          );
     final occlusions = geometry.occlusionSafeInsets(band);
-    final left = math.max(media.padding.left, occlusions.left) + margin;
-    final right = math.max(media.padding.right, occlusions.right) + margin;
+    final left = guided
+        ? math.max(margin, math.max(media.padding.left, band.left))
+        : math.max(media.padding.left, occlusions.left) + margin;
+    final right = guided
+        ? math.max(
+            margin,
+            math.max(media.padding.right, geometry.size.width - band.right),
+          )
+        : math.max(media.padding.right, occlusions.right) + margin;
+    // Even with horizontal bars, the compact cover has very little room
+    // beside the clock and camera. UIKit puts its title after the first tray.
+    final alignStart =
+        guided &&
+        (vertical ||
+            geometry.horizontalSizeClass == LiquidGlassWindowSizeClass.compact);
     final heading = nativeMode
-        ? _nativeHeading(context, foreground, centered: ios)
-        : _fallbackTitle(context, glassColors.foreground, centered: ios);
+        ? _nativeHeading(
+            context,
+            foreground,
+            centered: ios && !alignStart,
+            guided: guided,
+          )
+        : _fallbackTitle(
+            context,
+            glassColors.foreground,
+            centered: ios && !alignStart,
+          );
+    final width = math.max(0.0, constraints.maxWidth - left - right);
+    final available = math.max(0.0, width - 48);
+    final sideWidth = ios || (leading.isNotEmpty && actions.isNotEmpty)
+        ? available / 2
+        : available;
+    var startWidth = sideWidth, endWidth = sideWidth;
+    Rect? gap;
+    if (fullWidth && geometry.hasVerticalDivision) {
+      final panes = geometry.subScreens;
+      final first = panes.first;
+      final last = panes.last;
+      if (first.right <= last.left &&
+          first.right > left &&
+          last.left < geometry.size.width - right) {
+        gap = Rect.fromLTRB(
+          first.right - left,
+          0,
+          last.left - left,
+          band.height,
+        );
+        final ltr = direction == TextDirection.ltr;
+        startWidth = math.max(0, (ltr ? gap.left : width - gap.right) - 56);
+        endWidth = math.max(0, (ltr ? width - gap.right : gap.left) - 8);
+      }
+    }
+    Widget tray(List<LiquidGlassAction> items, double limit) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: limit),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          primary: false,
+          child: nativeMode
+              ? _NativeNavigationTray(
+                  actions: items,
+                  foregroundColor: foreground,
+                  viewportWidth: limit,
+                  height: guided ? band.height : NativeButtonLayout.barHeight,
+                )
+              : _FallbackNavigationTray(items: items),
+        ),
+      );
+    }
+
     // Flutter owns the safe area and title geometry in both renderers. This
     // keeps native capsules in the same panes during a route transition.
+    final gutter = nativeMode || guided ? 0.0 : 8.0;
+    final height = !guided
+        ? band.height
+        : vertical
+        ? band.bottom + _bottomGap
+        : media.padding.top;
     return SafeArea(
+      top: !guided,
       bottom: false,
-      minimum: EdgeInsets.only(left: occlusions.left, right: occlusions.right),
+      minimum: EdgeInsets.only(left: left, right: right),
       child: SizedBox(
-        height: preferredSize.height,
+        height: height,
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: margin,
-            vertical: nativeMode ? 0 : 8,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              final available = math.max(0.0, width - 48);
-              final sideWidth =
-                  ios || (leading.isNotEmpty && actions.isNotEmpty)
-                  ? available / 2
-                  : available;
-              var startWidth = sideWidth, endWidth = sideWidth;
-              Rect? gap;
-              // A bar inside an already separated pane has local constraints;
-              // don't subtract the window's division a second time.
-              if ((width + left + right - geometry.size.width).abs() < 1 &&
-                  geometry.hasVerticalDivision) {
-                final panes = geometry.subScreens;
-                final first = panes.first;
-                final last = panes.last;
-                if (first.right <= last.left &&
-                    first.right > left &&
-                    last.left < geometry.size.width - right) {
-                  gap = Rect.fromLTRB(
-                    first.right - left,
-                    0,
-                    last.left - left,
-                    preferredSize.height,
-                  );
-                  final ltr = direction == TextDirection.ltr;
-                  startWidth = math.max(
-                    0,
-                    (ltr ? gap.left : width - gap.right) - 56,
-                  );
-                  endWidth = math.max(
-                    0,
-                    (ltr ? width - gap.right : gap.left) - 8,
-                  );
-                }
-              }
-              Widget tray(List<LiquidGlassAction> items, double limit) {
-                if (items.isEmpty) return const SizedBox.shrink();
-                return ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: limit),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    primary: false,
-                    child: nativeMode
-                        ? _NativeNavigationTray(
-                            actions: items,
-                            foregroundColor: foreground,
-                            viewportWidth: limit,
-                          )
-                        : _FallbackNavigationTray(items: items),
+          padding: EdgeInsets.symmetric(vertical: gutter),
+          child: ios || gap != null || guided
+              ? CustomMultiChildLayout(
+                  delegate: _NavigationLayout(
+                    direction,
+                    gap,
+                    guideCenter: guided
+                        ? Offset(geometry.size.width / 2 - left, band.center.dy)
+                        : null,
+                    alignStart: alignStart,
                   ),
-                );
-              }
-
-              if (ios || gap != null) {
-                return CustomMultiChildLayout(
-                  delegate: _CenteredNavigationLayout(direction, gap),
                   children: [
                     LayoutId(
                       id: _NavigationSlot.leading,
@@ -498,22 +546,19 @@ class LiquidGlassNavigationBar extends StatelessWidget
                       child: tray(actions, endWidth),
                     ),
                   ],
-                );
-              }
-              return Row(
-                children: [
-                  tray(leading, startWidth),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: heading,
+                )
+              : Row(
+                  children: [
+                    tray(leading, startWidth),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: heading,
+                      ),
                     ),
-                  ),
-                  tray(actions, endWidth),
-                ],
-              );
-            },
-          ),
+                    tray(actions, endWidth),
+                  ],
+                ),
         ),
       ),
     );
@@ -523,12 +568,17 @@ class LiquidGlassNavigationBar extends StatelessWidget
     BuildContext context,
     Color foreground, {
     required bool centered,
+    required bool guided,
   }) {
-    final titleStyle = TextStyle(
-      fontSize: 17,
-      fontWeight: FontWeight.w600,
-      color: foreground,
-    );
+    final titleStyle = guided
+        ? CupertinoTheme.of(
+            context,
+          ).textTheme.navTitleTextStyle.copyWith(color: foreground)
+        : TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            color: foreground,
+          );
     Widget heading = Semantics(
       header: true,
       child: Column(
@@ -558,7 +608,7 @@ class LiquidGlassNavigationBar extends StatelessWidget
         ],
       ),
     );
-    if (centered) {
+    if (centered || guided) {
       heading = MediaQuery.withNoTextScaling(child: heading);
     } else if (subtitle != null) {
       heading = FittedBox(fit: BoxFit.scaleDown, child: heading);
@@ -616,11 +666,18 @@ class LiquidGlassNavigationBar extends StatelessWidget
 
 enum _NavigationSlot { leading, title, trailing }
 
-class _CenteredNavigationLayout extends MultiChildLayoutDelegate {
-  _CenteredNavigationLayout(this.direction, this.gap);
+class _NavigationLayout extends MultiChildLayoutDelegate {
+  _NavigationLayout(
+    this.direction,
+    this.gap, {
+    required this.guideCenter,
+    required this.alignStart,
+  });
 
   final TextDirection direction;
   final Rect? gap;
+  final Offset? guideCenter;
+  final bool alignStart;
 
   @override
   void performLayout(Size size) {
@@ -628,27 +685,23 @@ class _CenteredNavigationLayout extends MultiChildLayoutDelegate {
     final start = layoutChild(_NavigationSlot.leading, constraints);
     final end = layoutChild(_NavigationSlot.trailing, constraints);
     final ltr = direction == TextDirection.ltr;
-    positionChild(
-      _NavigationSlot.leading,
-      Offset(
-        ltr ? 0 : size.width - start.width,
-        (size.height - start.height) / 2,
-      ),
-    );
-    positionChild(
-      _NavigationSlot.trailing,
-      Offset(ltr ? size.width - end.width : 0, (size.height - end.height) / 2),
-    );
-    // Reserve the larger tray's width on both sides so a long title truncates
-    // before it reaches either tray, without shifting away from screen center.
-    final exclusion = (start.width > end.width ? start.width : end.width) + 8;
     final split = gap;
-    final left = split == null
-        ? exclusion
-        : (ltr ? start.width : split.right) + 8;
-    final right = split == null
-        ? size.width - exclusion
-        : (ltr ? split.left : size.width - start.width) - 8;
+    final center = guideCenter;
+    final double left, right;
+    if (center != null) {
+      // The guide ends before the status items. Center on the window when
+      // possible, sliding a long title only enough to clear the trays.
+      final before = start.width == 0 ? 0.0 : start.width + 12;
+      final after = end.width == 0 ? 0.0 : end.width + 12;
+      left = ltr ? before : split?.right ?? after;
+      right = ltr ? split?.left ?? size.width - after : size.width - before;
+    } else if (split != null) {
+      left = (ltr ? start.width : split.right) + 8;
+      right = (ltr ? split.left : size.width - start.width) - 8;
+    } else {
+      left = math.max(start.width, end.width) + 8;
+      right = size.width - left;
+    }
     final title = layoutChild(
       _NavigationSlot.title,
       BoxConstraints(
@@ -656,18 +709,34 @@ class _CenteredNavigationLayout extends MultiChildLayoutDelegate {
         maxHeight: size.height,
       ),
     );
+    final last = math.max(left, right - title.width);
+    final x = alignStart
+        ? (ltr ? left : last)
+        : ((center?.dx ?? (left + right) / 2) - title.width / 2)
+              .clamp(left, last)
+              .toDouble();
+    // A plain Scaffold caps the heading at 64pt when the top inset is zero.
+    // Stay on the guide's axis whenever the tallest item fits, and move the
+    // whole row together if an action would otherwise be clipped.
+    final half = math.max(title.height, math.max(start.height, end.height)) / 2;
+    final y = (center?.dy ?? size.height / 2).clamp(half, size.height - half);
     positionChild(
-      _NavigationSlot.title,
-      Offset(
-        (left + right - title.width) / 2,
-        (size.height - title.height) / 2,
-      ),
+      _NavigationSlot.leading,
+      Offset(ltr ? 0 : size.width - start.width, y - start.height / 2),
     );
+    positionChild(
+      _NavigationSlot.trailing,
+      Offset(ltr ? size.width - end.width : 0, y - end.height / 2),
+    );
+    positionChild(_NavigationSlot.title, Offset(x, y - title.height / 2));
   }
 
   @override
-  bool shouldRelayout(_CenteredNavigationLayout oldDelegate) =>
-      direction != oldDelegate.direction || gap != oldDelegate.gap;
+  bool shouldRelayout(_NavigationLayout oldDelegate) =>
+      direction != oldDelegate.direction ||
+      gap != oldDelegate.gap ||
+      guideCenter != oldDelegate.guideCenter ||
+      alignStart != oldDelegate.alignStart;
 }
 
 /// Renders a navigation bar side tray using Flutter fallback surfaces and buttons.
@@ -738,18 +807,20 @@ class _NativeNavigationMenuEntry {
   NativeMenuPayload<String>? payload;
 }
 
-/// Renders one side of a native navigation bar as a 44-point glass button or
+/// Renders one side of a native navigation bar as a glass button or
 /// shared capsule, preparing any per-item UIKit menus and badges.
 class _NativeNavigationTray extends StatefulWidget {
   const _NativeNavigationTray({
     required this.actions,
     required this.foregroundColor,
     required this.viewportWidth,
+    required this.height,
   });
 
   final List<LiquidGlassAction> actions;
   final Color foregroundColor;
   final double viewportWidth;
+  final double height;
 
   @override
   State<_NativeNavigationTray> createState() => _NativeNavigationTrayState();
@@ -808,10 +879,9 @@ class _NativeNavigationTrayState extends State<_NativeNavigationTray> {
     final single = widget.actions.length == 1;
     final standaloneIcon = single && !_showsTitle(widget.actions.single);
     return NativeCoverFallback(
-      // The inert stand-in is drawn inside a 44-point native tray. Its
-      // interactive Flutter counterpart normally uses 48-point targets.
+      // Fit the inert stand-in to the current system control row.
       fallback: (_) => SizedBox(
-        height: NativeButtonLayout.barHeight,
+        height: widget.height,
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: MediaQuery.withNoTextScaling(
@@ -821,6 +891,7 @@ class _NativeNavigationTrayState extends State<_NativeNavigationTray> {
       ),
       child: NativeCapsule(
         bar: true,
+        barHeight: widget.height,
         scrollViewportWidth: widget.viewportWidth,
         grouped: !single,
         standaloneIcon: standaloneIcon,

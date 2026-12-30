@@ -46,8 +46,8 @@ class _SidePlacement {
 /// Uses a system tab bar at the bottom or the window's vertical edge.
 ///
 /// The app keeps ownership of [body], tab selection, and routing. On a window
-/// with a vertical bar, UIKit arranges eligible [appBar] icon actions above
-/// the tabs. Text actions and custom long presses remain in the heading.
+/// with a vertical bar, UIKit arranges the leading and trailing [appBar] icon
+/// groups above the tabs. Text actions and custom long presses stay in the heading.
 /// The side inset is consumed once; the body can use [SafeArea] normally.
 /// The horizontal bar is hidden while the software keyboard is visible.
 class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
@@ -85,6 +85,7 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
         LiquidGlassMode.native;
     final side = native ? _SidePlacement.of(context) : null;
     var heading = appBar;
+    var leading = const <LiquidGlassAction>[];
     var actions = const <LiquidGlassAction>[];
     if (side != null &&
         heading != null &&
@@ -93,25 +94,40 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
         heading._hasUniqueActionIds,
         'Navigation bar action IDs must be unique across both sides.',
       );
+      leading = heading.leading.where(_supportsVerticalAction).toList();
       actions = heading.actions.where(_supportsVerticalAction).toList();
-      final remaining = heading.actions
-          .where((a) => !_supportsVerticalAction(a))
-          .toList();
-      if (actions.isNotEmpty) {
+      if (leading.isNotEmpty || actions.isNotEmpty) {
+        List<LiquidGlassAction> remaining(List<LiquidGlassAction> items) =>
+            items.where((a) => !_supportsVerticalAction(a)).toList();
+        final start = remaining(heading.leading);
+        final end = remaining(heading.actions);
         heading =
             heading.title.isEmpty &&
                 heading.subtitle == null &&
-                heading.leading.isEmpty &&
-                remaining.isEmpty
+                start.isEmpty &&
+                end.isEmpty
             ? null
             : LiquidGlassNavigationBar(
                 key: heading.key,
                 title: heading.title,
                 subtitle: heading.subtitle,
-                leading: heading.leading,
-                actions: remaining,
+                leading: start,
+                actions: end,
               );
       }
+    }
+    // Scaffold caps the app bar at preferredSize + the top inset. With a
+    // vertical status bar the inset is zero, yet UIKit's top row starts below
+    // the rounded corners. Allow the heading to use that full row.
+    final frame = LiquidGlassWindowGeometry.of(context).topBarFrame;
+    PreferredSizeWidget? appBarSlot = heading;
+    if (side != null && heading != null && frame != null) {
+      appBarSlot = PreferredSize(
+        preferredSize: Size.fromHeight(
+          frame.bottom + LiquidGlassNavigationBar._bottomGap,
+        ),
+        child: heading,
+      );
     }
     return Stack(
       fit: StackFit.expand,
@@ -119,7 +135,7 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
         Scaffold(
           backgroundColor: backgroundColor,
           extendBody: extendBody,
-          appBar: heading,
+          appBar: appBarSlot,
           bottomNavigationBar:
               side == null && MediaQuery.viewInsetsOf(context).bottom == 0
               ? tabBar
@@ -140,7 +156,12 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
         ),
         if (side != null)
           side.position(
-            _SideTabSlot(placement: side, actions: actions, child: tabBar),
+            _SideTabSlot(
+              placement: side,
+              leading: leading,
+              actions: actions,
+              child: tabBar,
+            ),
           ),
       ],
     );
@@ -150,11 +171,13 @@ class LiquidGlassAdaptiveTabScaffold extends StatelessWidget {
 class _SideTabSlot extends InheritedWidget {
   const _SideTabSlot({
     required this.placement,
+    required this.leading,
     required this.actions,
     required super.child,
   });
 
   final _SidePlacement placement;
+  final List<LiquidGlassAction> leading;
   final List<LiquidGlassAction> actions;
 
   static _SideTabSlot? maybeOf(BuildContext context) =>
@@ -164,6 +187,7 @@ class _SideTabSlot extends InheritedWidget {
   bool updateShouldNotify(_SideTabSlot oldWidget) =>
       placement.left != oldWidget.placement.left ||
       placement.width != oldWidget.placement.width ||
+      leading != oldWidget.leading ||
       actions != oldWidget.actions;
 }
 

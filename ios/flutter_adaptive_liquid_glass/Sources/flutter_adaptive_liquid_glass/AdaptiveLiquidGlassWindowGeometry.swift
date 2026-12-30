@@ -123,6 +123,8 @@ final class AdaptiveLiquidGlassHingeStream: NSObject, FlutterStreamHandler {
   }
 }
 
+// Xcode 27.0 and 27.1 both ship Swift 6.4. Only the latter's UIKit module
+// (9127.0.85) declares the Duo traits, layout guides and hinge interaction.
 private final class WindowGeometryProbe: UIView {
   var onChange: ((WindowGeometryProbe) -> Void)?
   var onHingeChange: ((WindowGeometryProbe) -> Void)?
@@ -130,6 +132,7 @@ private final class WindowGeometryProbe: UIView {
   private var updateScheduled = false
   private var hingePosture: String?
   private var cornerGuide: UILayoutGuide?
+  private var topBarGuide: UILayoutGuide?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -142,7 +145,7 @@ private final class WindowGeometryProbe: UIView {
         (view: WindowGeometryProbe, _: UITraitCollection) in view.scheduleUpdate()
       }
     }
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
           (view: WindowGeometryProbe, _: UITraitCollection) in view.scheduleUpdate()
@@ -178,9 +181,17 @@ private final class WindowGeometryProbe: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if #available(iOS 26.0, *), window != nil, traitCollection.userInterfaceIdiom == .pad {
-      observeCornerGuide()
+    guard window != nil else { return }
+    if #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .pad, cornerGuide == nil {
+      cornerGuide = observe(layoutGuide(for: .margins(cornerAdaptation: .horizontal)))
     }
+    #if canImport(UIKit, _version: 9127.0.85)
+      if #available(iOS 27.1, *), traitCollection.userInterfaceIdiom == .phone, topBarGuide == nil {
+        // The explicit extent works with the 27.1 SDK. UIKit places this
+        // control row clear of the status items, even above the content inset.
+        topBarGuide = observe(layoutGuide(for: .bar(onEdge: UIRectEdge.top, extent: 48)))
+      }
+    #endif
     scheduleUpdate()
   }
 
@@ -190,7 +201,7 @@ private final class WindowGeometryProbe: UIView {
   }
 
   override func updateConstraints() {
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         // UIKit tracks these reads in updateConstraints, even when the view size is unchanged.
         _ = reservedRegions(kind: .division, options: .includeInactive)
@@ -233,6 +244,12 @@ private final class WindowGeometryProbe: UIView {
     ]
     snapshot["horizontalSizeClass"] = sizeClassName(traitCollection.horizontalSizeClass)
     snapshot["verticalSizeClass"] = sizeClassName(traitCollection.verticalSizeClass)
+    if let frame = topBarGuide?.layoutFrame, !frame.isEmpty, bounds.contains(frame) {
+      snapshot["topBarFrame"] = [
+        "x": Double(frame.minX), "y": Double(frame.minY),
+        "width": Double(frame.width), "height": Double(frame.height),
+      ]
+    }
     if let frame = cornerGuide?.layoutFrame, !frame.isEmpty {
       snapshot["windowControlMargins"] = [
         "left": Double(max(0, frame.minX - bounds.minX)),
@@ -241,7 +258,7 @@ private final class WindowGeometryProbe: UIView {
         "bottom": Double(max(0, bounds.maxY - frame.maxY)),
       ]
     }
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         switch traitCollection.verticalBarEdge {
         case .leading: snapshot["verticalBarEdge"] = "leading"
@@ -264,10 +281,7 @@ private final class WindowGeometryProbe: UIView {
     }
   }
 
-  @available(iOS 26.0, *)
-  private func observeCornerGuide() {
-    guard cornerGuide == nil else { return }
-    let guide = layoutGuide(for: .margins(cornerAdaptation: .horizontal))
+  private func observe(_ guide: UILayoutGuide) -> UILayoutGuide {
     let witness = WindowGeometryGuideProbe()
     witness.onChange = { [weak self] in self?.scheduleUpdate() }
     witness.isOpaque = false
@@ -281,10 +295,10 @@ private final class WindowGeometryProbe: UIView {
       witness.rightAnchor.constraint(equalTo: guide.rightAnchor),
       witness.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
     ])
-    cornerGuide = guide
+    return guide
   }
 
-  #if compiler(>=6.4)
+  #if canImport(UIKit, _version: 9127.0.85)
     @available(iOS 27.1, *)
     private func regionSnapshots(kind: UIView.ReservedRegion.Kind, name: String, posture: String?)
       -> [[String: Any]]

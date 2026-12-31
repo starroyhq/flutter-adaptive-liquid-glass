@@ -2,7 +2,11 @@
 library;
 
 export 'src/theme.dart';
-export 'src/material_capabilities.dart';
+export 'src/material_capabilities.dart'
+    show
+        LiquidGlassMaterialCapabilities,
+        LiquidGlassMaterialCapabilitiesScope,
+        LiquidGlassMaterialQuality;
 export 'src/appearance.dart';
 export 'src/surface.dart';
 export 'src/controls.dart';

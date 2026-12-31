@@ -56,7 +56,9 @@ class _NativeRtlProbePageState extends State<NativeRtlProbePage> {
     child: Scaffold(
       appBar: AppBar(title: const Text('Native RTL probe')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding:
+            MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0) +
+            const EdgeInsets.all(20),
         children: [
           // Semantic symbols turn with the direction; arrow.left and star
           // do not.

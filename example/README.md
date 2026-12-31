@@ -2,10 +2,10 @@
 
 Standalone iOS/Android showcase for `flutter_adaptive_liquid_glass`. Its dependency
 uses `path: ../`, resolving to the surrounding package checkout. This example
-demonstrates the **0.9.0** component catalog. After release, applications can
-use the hosted `flutter_adaptive_liquid_glass: ^0.9.0` dependency. The example
+demonstrates the **0.12.0** component catalog. After release, applications can
+use the hosted `flutter_adaptive_liquid_glass: ^0.12.0` dependency. The example
 keeps its local path so it tests the same source checkout. See the
-[upgrade notes](../README.md#upgrading-from-08x) and
+[upgrade notes](../doc/release-0.12.0.md) and
 [window geometry guide](../README.md#window-geometry).
 
 Development and the pinned CI jobs use Flutter 3.41.9 / Dart 3.11.5; CI also
@@ -42,13 +42,15 @@ The default entry point is `ComponentCatalogApp`.
 | Search | Flutter search editing and a controlled search scaffold with retained page state |
 
 The **Appearance** action changes System/Light/Dark, the optional custom teal
-palette, rendering mode, reduced motion and reduced transparency. Palette changes
-are independent of appearance. On iOS 26+, tabs remain native even when selecting
-fallback or opaque rendering; use older iOS or Android to inspect fallback tabs.
+palette, rendering mode, reduced motion, reduced transparency and Flutter
+fallback material quality. Try **auto**, **rich**, **simplified** and **opaque**
+on Android with a draft in Search. Quality changes affect Flutter materials
+only. On iOS 26+, tabs stay native in fallback and opaque modes, including
+the vertical bar on iPhone Duo. Older iOS and Android use Flutter tabs.
 The catalog includes localization delegates for English, simplified/traditional
 Chinese, Japanese and Arabic; explanatory sample text remains English.
 
-The [component coverage matrix](../doc/component-coverage.md) maps all 21
+The [component coverage matrix](../doc/component-coverage.md) maps all 22
 capabilities to implementations and regression sources. Actual execution results
 belong in the [component validation record](../doc/component-validation.md) and
 [interaction validation record](../doc/interaction-validation.md).
@@ -111,20 +113,25 @@ flutter test --no-pub test
 flutter test --no-pub integration_test/components_test.dart -d <device-id>
 ```
 
-The first integration scenario opens a mixed-content sheet, enters a Unicode draft,
+The first integration scenario edits a `TextField` without an external controller
+and toggles reduced transparency twice. The editor, its value and focus must
+survive the change. Android exercises the plugin's real capability reply and
+iOS 26+ exercises native surface removal and restoration.
+
+The second integration scenario opens a mixed-content sheet, enters a Unicode draft,
 opens and closes a nested sheet, verifies the preserved draft and returns to the
 root tab bar. It exercises the compiled application with native views present on
 an applicable runtime. Its Flutter assertions do not prove that every native
 control was drawn correctly or that every UIKit gesture worked; inspect actual
 composition and native interactions separately.
 
-The second forces fallback and exercises slider, switch and stepper gestures,
+The third forces fallback and exercises slider, switch and stepper gestures,
 search submission/clear/theme changes, and a color editor round trip. It uses
 the Flutter SDK's synthetic text-input channel consistently; this avoids a
 Flutter 3.41 driver connection-cache issue after submission and does not claim
 system keyboard or IME acceptance.
 
-The third forces fallback and verifies tap/long-press exclusivity, two independent
+The fourth forces fallback and verifies tap/long-press exclusivity, two independent
 menu triggers followed by reopening, stepper hold/release and actual date-wheel
 scrolling. It also runs in the example Widget suite. The latest interaction
 results and remaining hardware checks are recorded in
@@ -144,6 +151,113 @@ local checks used iOS 27; the dedicated CI gate uses actual iOS 26 for the nativ
 slider scenario below. See [release validation](../doc/release-validation.md)
 for the normal-duration slider result and the remaining platform coverage.
 
+## iPhone Duo example
+
+```sh
+flutter run -d <duo-simulator-id> --target=lib/duo_example.dart
+```
+
+Use Xcode 27.1 or later. The [example](lib/duo_example.dart) places **History**
+in `leading`, the **Appearance** menu in `actions`, and **Search** in the tab
+bar's `trailingAction`. On the cover, check their order: History, Appearance,
+four tabs, then Search. The buttons should line up with the clock and status
+icon. Open Search and cancel it. The selected tab should stay the same.
+
+Tap **History**, select **Profile**, enter a draft and dismiss the keyboard.
+Open the device in landscape and check that Profile is still selected.
+Select **Library**, partially fold the device and tap **Review notes**. The
+alert should stay in the editor's pane. Tap **Done**, rotate the partially
+open device to portrait, then unfold it. History and Appearance should flank
+the centered title on the same row as the clock. Search sits to the right of
+the bottom tabs in this left-to-right example. The content should use the full
+width and start immediately below the shared row.
+
+Cancel a search, tap **History** again and choose **system** in **Appearance**.
+Select **Explore** and close the device. Check that Explore is still selected,
+the draft is intact and the history count is 2.
+Open **Appearance**, dismiss it without a selection, then press
+and drag to **light**. Reopen the menu and tap **dark**. The draft and selected
+tab should survive both changes.
+
+Finally, open **Search**, enter `lib`, and choose **Library**. Check that the
+page and the selected native tab both change to Library and the draft remains.
+
+| iPhone Duo simulator, iOS 27.1 | Expected placement |
+| --- | --- |
+| [Cover, 466 × 678](../doc/images/duo-cover.webp) | Clock, status icon, History, Appearance, tabs and Search stack on the right at x = 418 |
+| [Inner landscape, 951 × 669](../doc/images/duo-inner-landscape.webp) | Vertical controls centered at x = 903; content width 867 |
+| [Partially open, 951 × 669](../doc/images/duo-book.webp) | The heading and editor use the leading pane, and window details use the other pane |
+| [Partially open, 669 × 951](../doc/images/duo-tabletop.webp) | The editor stays above the horizontal fold; details and tabs appear below it |
+| [Inner portrait, 669 × 951](../doc/images/duo-inner-portrait.webp) | Title and buttons centered at y = 48; full-width content starts at y = 82 |
+| [Cover after closing, dark mode](../doc/images/duo-cover-dark.webp) | The selected tab and draft survive reopening the system menu and changing appearance |
+
+**Optional horizontal toolbar on the inner display.** In the Xcode scheme,
+add `-GlassHorizontalToolbar` under **Run → Arguments Passed On Launch**,
+or relaunch the installed Duo example on a simulator:
+
+```sh
+xcrun simctl launch --terminate-running-process "$GLASS_SIMULATOR_ID" \
+  dev.starroyhq.flutterAdaptiveLiquidGlass.example -GlassHorizontalToolbar
+```
+
+The [example host](ios/Runner/SceneDelegate.swift) asks
+UIKit for [horizontal bars](https://developer.apple.com/documentation/uikit/uiverticalbarbehavior/disabled)
+at regular width. In [inner landscape](../doc/images/duo-landscape-horizontal.webp)
+the clock, status icon, title and buttons share y = 48. The tabs move to
+the bottom, and content uses the full width from y = 82. Closing the device
+returns the controls to the right side. Leave the argument out to test the
+default placements above.
+
+**Compare the system bars.** The [side-by-side screenshots](../doc/images/duo-uikit-comparison.webp)
+pair this example with a UIKit app using `UITabBarController`,
+`UINavigationController` and the same navigation symbols. The two apps use
+different selection tints. In the original 3× captures from the iOS 27.1
+simulator, the clock, status icon and Search glyph had the same bounds in
+all four layouts. With grayscale thresholds from 64 to 200 to account for
+antialiasing, the History and Appearance glyph edges differed by at most
+one pixel and the title edges by at most two pixels (⅔ pt).
+
+The [overflow example](../doc/images/duo-action-groups.webp) uses a separate
+configuration with two `leading` items (History and a star) and two `actions`
+(Save and Appearance). On the cover, the centers were 52 points apart
+within each group and 60 points apart between groups. Adding a separate
+`trailingAction` with `icon: Icons.add` moved the second group into **More**.
+UIKit chooses the spacing and which items to collapse.
+
+To check both the geometry bridge and a plain `Scaffold.bottomNavigationBar`
+on a closed Duo without an app-wide geometry scope, run from `example`:
+
+```sh
+flutter test -d "$GLASS_SIMULATOR_ID" --dart-define=GLASS_EXPECT_DUO_OUTER=true \
+  integration_test/window_geometry_test.dart
+```
+
+For the dedicated UI tests, start with a closed Duo simulator, use Xcode 27.3
+and prepare the CocoaPods example as in [Native slider acceptance](#native-slider-acceptance).
+From `example/ios`, run:
+
+```sh
+xcodebuild -workspace Runner.xcworkspace -scheme NativeSliderAcceptance \
+  -configuration Debug -sdk iphonesimulator \
+  -destination "platform=iOS Simulator,id=$GLASS_SIMULATOR_ID" \
+  -parallel-testing-enabled NO -only-testing:RunnerUITests/NativeDuoUITests \
+  FLUTTER_TARGET=lib/duo_example.dart \
+  'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG GLASS_DUO_HINGE' \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test
+```
+
+On older Duo runtimes that cannot set the hinge through `XCUIHinge`, use
+Device Hub's pose and rotation controls at each `DUO:` prompt. The test
+allows 30 seconds for each change. Keep the simulator's software keyboard
+enabled for the draft entry step. `testNativeTabsAcrossDisplays` records
+seven screenshots, from `cover` to `cover-dark`, including both half-open
+orientations, then verifies that selecting a search result keeps the draft.
+`testHorizontalStatusRowAcrossDisplays` records the cover,
+the horizontal toolbar and the restored cover. Both tests compare the
+control positions with the system clock and status icon. On iOS 27.1 a
+default screenshot can show the sleeping cover, so the tests match the
+full-screen window to the available displays.
+
 ## Window geometry example
 
 ```sh
@@ -151,10 +265,11 @@ flutter run -d <device-id> --target=lib/window_geometry_example.dart
 ```
 
 The [example](lib/window_geometry_example.dart) shows the current window's
-size classes, safe area, vertical navigation edge, reserved regions and Flutter
-display features. Rotate, fold or resize the device to see how the reported
-values change. On supported iPads, the example also shows window-control
-margins. A dash marks an unavailable size class or vertical edge.
+size classes, safe area, top bar frame, vertical navigation edge, reserved
+regions and Flutter display features. Rotate, fold or resize the device
+to see how the reported values change. On supported iPads, the example also
+shows window-control margins. A dash marks an unavailable size class or
+vertical edge.
 
 ## Original material probe
 
@@ -213,8 +328,11 @@ glyph bitmap, and **Bookmark options** uses a two-color PNG. Open both menus,
 including **Move bookmark → Archive bookmark**, and check their separate
 results. **Cycle badge** changes the bookmark badge from 3 to 8, clears it,
 then restores 3. **Switch direction** moves the action groups to the opposite
-edges. Run on iOS 26 or later to see UIKit's shared glass backgrounds and
-system menu presentation.
+edges. **Add actions** crowds the trailing tray. On a phone, drag horizontally
+from **Duplicate** until **Bookmark options** is visible, then select **Move
+bookmark → Archive bookmark**. The drag must leave the edit counter unchanged.
+Use **Remove actions** to restore the original tray. Run on iOS 26 or later to
+see UIKit's shared glass backgrounds and system menu presentation.
 
 ## Native controls probe
 

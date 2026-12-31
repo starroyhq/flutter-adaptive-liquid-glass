@@ -1,3 +1,45 @@
+## 0.12.0
+
+- On iPhone Duo, UIKit handles both the vertical and horizontal tab bar.
+  `LiquidGlassAdaptiveTabScaffold` keeps the `leading` and `actions` icon
+  groups separate above the tabs. An optional `trailingAction` follows the
+  tabs on both axes. A posture change can return the same page to a
+  bottom bar without carrying over a side margin or a process-wide fallback.
+- The vertical controller uses the window's full width to align its controls
+  with the status items. When UIKit puts the clock and status icon in one
+  row, `LiquidGlassNavigationBar` uses `LiquidGlassWindowGeometry.topBarFrame`
+  to place buttons beside them. Content starts just below that row.
+- Gate Duo APIs on the iOS 27.1 SDK so Xcode 27.0 can build the existing
+  horizontal controls with the same Swift compiler.
+- The independent tab bar button honors a custom `icon` on iOS even without
+  an `sfSymbol`. Omitting both keeps the system search icon.
+- Active folds separate popup content into panes. Alerts and sheets accept
+  `anchorPoint`, and a popover follows its anchor between panes. Use the
+  geometry helpers for layout and `LiquidGlassHinge.listenable` for optional
+  angle input.
+- `LiquidGlassSurface` keeps its Flutter content mounted when the renderer,
+  contrast, transparency or material quality changes, including the first
+  Android capability reply. Uncontrolled editors retain their text, selection,
+  composing range and focus, and scroll views keep their position.
+- Android now registers a plugin for the public low-memory signal. Flutter
+  surfaces support `LiquidGlassMaterialQuality` and
+  `LiquidGlassMaterialCapabilitiesScope`. Simplified blur uses half the
+  requested sigma up to 12; zero skips the filter. Shadows extend beyond the
+  rounded clip and the highlight stays behind the content.
+- Crowded iOS navigation trays scroll to every action, including menus. Trays
+  that fit keep UIKit's immediate press-and-drag selection. The Flutter
+  stand-in under a dialog fits the native tray.
+- Buttons and menu triggers with `detail` expose their combined label and
+  enabled tap and long-press actions to accessibility services.
+- Native tabs and segments reject late selections on covered or inactive
+  pages. Tabs reserve their initial height, reject events from replaced items
+  and handle programmatic updates after a reselection. On a 320-point layout
+  without side insets, five Flutter tabs and search retain 48-point targets.
+- **Upgrading from 0.11.0:** account for `LiquidGlassButtonSize.bar` in
+  exhaustive switches. `LiquidGlassButtonGroup` accepts `regular` and `bar`;
+  passing `small` throws `ArgumentError`. Change the constraint to `^0.12.0`
+  and rebuild Android and iOS. See the [upgrade guide](doc/release-0.12.0.md).
+
 ## 0.11.1
 
 - `LiquidGlassNavigationBar` lays out its leading actions, centered heading,

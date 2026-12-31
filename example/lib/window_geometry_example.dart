@@ -60,6 +60,8 @@ class _WindowGeometryPage extends StatelessWidget {
                     '${geometry.verticalSizeClass?.name ?? '—'} vertical',
                   ),
                   Text('Safe area: ${_insets(geometry.safeArea)}'),
+                  if (geometry.topBarFrame case final bar?)
+                    Text('Top bar: ${_frame(bar)}'),
                   if (controlMargins != null)
                     Text('Window controls: ${_insets(controlMargins)}'),
                   Text('Display features: ${geometry.displayFeatures.length}'),
@@ -75,12 +77,7 @@ class _WindowGeometryPage extends StatelessWidget {
                       ' · ${region.posture.name}',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    Text(
-                      'x ${_number(region.bounds.left)}, '
-                      'y ${_number(region.bounds.top)} · '
-                      '${_number(region.bounds.width)} × '
-                      '${_number(region.bounds.height)}',
-                    ),
+                    Text(_frame(region.bounds)),
                   ],
                 ],
               ),
@@ -103,6 +100,10 @@ class _WindowGeometryPage extends StatelessWidget {
 
   static String _number(double value) =>
       value.toStringAsFixed(value == value.roundToDouble() ? 0 : 1);
+
+  static String _frame(Rect rect) =>
+      'x ${_number(rect.left)}, y ${_number(rect.top)} · '
+      '${_number(rect.width)} × ${_number(rect.height)}';
 
   static String _insets(EdgeInsets insets) =>
       'top ${_number(insets.top)}, right ${_number(insets.right)}, '

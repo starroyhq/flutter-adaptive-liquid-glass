@@ -5,7 +5,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 /// The rendering quality used by Flutter-drawn glass materials.
-enum LiquidGlassMaterialQuality { auto, rich, simplified, opaque }
+enum LiquidGlassMaterialQuality {
+  /// Use the simplified material on low-memory devices.
+  auto,
+
+  /// Use the requested blur when the embedder supports it.
+  rich,
+
+  /// Use half the requested blur, capped at 12 logical pixels.
+  simplified,
+
+  /// Use a solid surface without a shadow or edge highlight.
+  opaque,
+}
 
 /// Public capabilities used by the Flutter material fallback.
 @immutable
@@ -21,12 +33,10 @@ class LiquidGlassMaterialCapabilities {
   /// A public platform signal that the device should avoid expensive effects.
   final bool isLowEndDevice;
 
-  static LiquidGlassMaterialCapabilities get defaults =>
-      LiquidGlassMaterialCapabilities(
-        // The first frame is intentionally conservative. The Android plugin
-        // upgrades this to true after querying the public platform capability.
-        supportsBackdropFilter: false,
-      );
+  /// The first frame and embedders without a capability provider use no blur.
+  static const defaults = LiquidGlassMaterialCapabilities(
+    supportsBackdropFilter: false,
+  );
 
   LiquidGlassMaterialCapabilities copyWith({
     bool? supportsBackdropFilter,
@@ -80,23 +90,20 @@ class LiquidGlassMaterialCapabilitiesStore {
   static const _channel = MethodChannel(
     'flutter_adaptive_liquid_glass/capabilities',
   );
-  static final ValueNotifier<LiquidGlassMaterialCapabilities> notifier =
-      ValueNotifier<LiquidGlassMaterialCapabilities>(
-        LiquidGlassMaterialCapabilities.defaults,
-      );
+  static final _android = ValueNotifier(
+    LiquidGlassMaterialCapabilities.defaults,
+  );
   static Future<void>? _load;
 
+  // A late Android reply must not affect other platforms in the same isolate.
+  static ValueListenable<LiquidGlassMaterialCapabilities>? get notifier =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? _android
+      : null;
+
   static Future<void> ensureLoaded() {
-    if (defaultTargetPlatform != TargetPlatform.android || kIsWeb) {
-      // Widget tests can change [defaultTargetPlatform] between variants.
-      // Restore the platform-local default instead of leaking an Android
-      // capability into an iOS or desktop variant.
-      notifier.value = LiquidGlassMaterialCapabilities.defaults;
-      return Future<void>.value();
-    }
-    if (_load != null) return _load!;
-    _load = _readPlatformCapabilities();
-    return _load!;
+    if (notifier == null) return Future<void>.value();
+    return _load ??= _readPlatformCapabilities();
   }
 
   static Future<void> _readPlatformCapabilities() async {
@@ -105,11 +112,9 @@ class LiquidGlassMaterialCapabilitiesStore {
         'getCapabilities',
       );
       if (raw == null) return;
-      notifier.value = notifier.value.copyWith(
-        supportsBackdropFilter:
-            raw['supportsBackdropFilter'] as bool? ??
-            notifier.value.supportsBackdropFilter,
-        isLowEndDevice: raw['isLowEndDevice'] as bool? ?? false,
+      _android.value = LiquidGlassMaterialCapabilities(
+        supportsBackdropFilter: raw['supportsBackdropFilter'] == true,
+        isLowEndDevice: raw['isLowEndDevice'] == true,
       );
     } on MissingPluginException {
       // Dart-only embedders use the defaults.

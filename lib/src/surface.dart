@@ -50,61 +50,51 @@ class LiquidGlassSurface extends StatelessWidget {
         child: Padding(padding: padding, child: child),
       ),
     );
+    final Widget background;
     if (mode == LiquidGlassMode.native) {
-      // Flutter content remains painted; only the native material leaves the
-      // compositor while its route is covered by another native/Flutter layer.
-      return Stack(
-        fit: StackFit.passthrough,
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: NativeVisibility(
-                // While a route above hides the native material, the content
-                // keeps an opaque Flutter material instead of floating over
-                // the page, as a sheet does under an alert.
-                // Its tone is the system material's over a plain page: 6% of
-                // the way from the surface to the foreground.
-                replacement: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color:
-                        resolvedTint?.withValues(alpha: 1) ??
-                        Color.lerp(
-                          theme.colorScheme.surface,
-                          theme.colorScheme.onSurface,
-                          .06,
-                        ),
-                    borderRadius: borderRadius,
-                  ),
+      background = NativeVisibility(
+        // Keep the surface opaque under an isolating popup. Its tone is the
+        // system material's over a plain page, 6% toward the foreground.
+        replacement: DecoratedBox(
+          decoration: BoxDecoration(
+            color:
+                resolvedTint?.withValues(alpha: 1) ??
+                Color.lerp(
+                  theme.colorScheme.surface,
+                  theme.colorScheme.onSurface,
+                  .06,
                 ),
-                child: NativeSurface(
-                  radius: radius,
-                  dark: dark,
-                  tint: resolvedTint,
-                  backgroundColor:
-                      (overrides.surfaceTint ?? theme.colorScheme.surface)
-                          .withValues(alpha: .35),
-                ),
-              ),
-            ),
+            borderRadius: borderRadius,
           ),
-          // Ink, scroll viewports and row highlights are rectangular; clip them
-          // to the glass shape as the fallback paths do.
-          ClipRRect(borderRadius: borderRadius, child: content),
-        ],
+        ),
+        child: NativeSurface(
+          radius: radius,
+          dark: dark,
+          tint: resolvedTint,
+          backgroundColor: (overrides.surfaceTint ?? theme.colorScheme.surface)
+              .withValues(alpha: .35),
+        ),
+      );
+    } else {
+      background = _LiquidGlassFallbackMaterial(
+        borderRadius: borderRadius,
+        radius: radius,
+        dark: dark,
+        control: style == LiquidGlassSurfaceStyle.control,
+        highContrast: MediaQuery.highContrastOf(context),
+        tint: resolvedTint,
+        mode: mode,
+        themeData: LiquidGlassTheme.of(context),
       );
     }
-    final highContrast = MediaQuery.highContrastOf(context);
-    final control = style == LiquidGlassSurfaceStyle.control;
-    return _LiquidGlassFallbackMaterial(
-      borderRadius: borderRadius,
-      radius: radius,
-      dark: dark,
-      control: control,
-      highContrast: highContrast,
-      tint: resolvedTint,
-      mode: mode,
-      themeData: LiquidGlassTheme.of(context),
-      child: content,
+    // Keep editors, focus and scroll positions mounted as the background
+    // changes renderer or receives the initial Android capability reply.
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(child: IgnorePointer(child: background)),
+        ClipRRect(borderRadius: borderRadius, child: content),
+      ],
     );
   }
 }
@@ -113,7 +103,6 @@ class _LiquidGlassFallbackMaterial extends StatefulWidget {
   const _LiquidGlassFallbackMaterial({
     required this.borderRadius,
     required this.radius,
-    required this.child,
     required this.dark,
     required this.control,
     required this.highContrast,
@@ -124,7 +113,6 @@ class _LiquidGlassFallbackMaterial extends StatefulWidget {
 
   final BorderRadius borderRadius;
   final double radius;
-  final Widget child;
   final bool dark;
   final bool control;
   final bool highContrast;
@@ -147,13 +135,18 @@ class _LiquidGlassFallbackMaterialState
 
   @override
   Widget build(BuildContext context) {
-    final scopeCapabilities = LiquidGlassMaterialCapabilitiesScope.maybeOf(
-      context,
-    );
+    final override = LiquidGlassMaterialCapabilitiesScope.maybeOf(context);
+    final platform = LiquidGlassMaterialCapabilitiesStore.notifier;
+    if (override != null || platform == null) {
+      return _buildMaterial(
+        context,
+        override ?? LiquidGlassMaterialCapabilities.defaults,
+      );
+    }
     return ValueListenableBuilder<LiquidGlassMaterialCapabilities>(
-      valueListenable: LiquidGlassMaterialCapabilitiesStore.notifier,
-      builder: (context, storedCapabilities, _) =>
-          _buildMaterial(context, scopeCapabilities ?? storedCapabilities),
+      valueListenable: platform,
+      builder: (context, capabilities, _) =>
+          _buildMaterial(context, capabilities),
     );
   }
 
@@ -166,6 +159,11 @@ class _LiquidGlassFallbackMaterialState
     final foreground = overrides.foreground ?? colors.onSurface;
     final quality = _resolveQuality(capabilities);
     final opaque = quality == LiquidGlassMaterialQuality.opaque;
+    final rich = quality == LiquidGlassMaterialQuality.rich;
+    final sigma = rich
+        ? widget.themeData.blurSigma
+        : (widget.themeData.blurSigma * .5).clamp(0, 12).toDouble();
+    final blur = !opaque && capabilities.supportsBackdropFilter && sigma > 0;
     final fillBase =
         widget.tint ??
         (widget.dark
@@ -178,15 +176,7 @@ class _LiquidGlassFallbackMaterialState
                 ? (widget.tint ??
                       (widget.dark ? colors.surfaceContainer : colors.surface))
                 : fillBase)
-            .withValues(
-              alpha: opaque
-                  ? 1
-                  : (capabilities.supportsBackdropFilter
-                        ? (quality == LiquidGlassMaterialQuality.rich
-                              ? .66
-                              : .82)
-                        : 1),
-            );
+            .withValues(alpha: blur ? (rich ? .66 : .82) : 1);
     final borderColor = widget.highContrast
         ? foreground.withValues(alpha: .65)
         : overrides.border ??
@@ -195,7 +185,6 @@ class _LiquidGlassFallbackMaterialState
                   : (widget.dark ? Colors.white : Colors.black).withValues(
                       alpha: widget.dark ? .13 : .09,
                     ));
-    final solid = opaque || widget.highContrast;
     final decoration = BoxDecoration(
       color: fill,
       borderRadius: widget.borderRadius,
@@ -203,7 +192,7 @@ class _LiquidGlassFallbackMaterialState
         color: borderColor,
         width: widget.highContrast ? 1.25 : (opaque ? .75 : 1),
       ),
-      boxShadow: solid
+      boxShadow: opaque
           ? null
           : [
               BoxShadow(
@@ -216,30 +205,36 @@ class _LiquidGlassFallbackMaterialState
             ],
     );
 
-    Widget material = DecoratedBox(decoration: decoration, child: widget.child);
-    if (quality != LiquidGlassMaterialQuality.opaque &&
-        capabilities.supportsBackdropFilter) {
-      final sigma = quality == LiquidGlassMaterialQuality.rich
-          ? widget.themeData.blurSigma
-          : (widget.themeData.blurSigma * .5).clamp(4, 12).toDouble();
-      material = BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        blendMode: BlendMode.srcOver,
-        child: material,
-      );
-    }
-    return ClipRRect(
-      borderRadius: widget.borderRadius,
-      child: CustomPaint(
-        foregroundPainter: opaque || widget.highContrast
-            ? null
-            : _LiquidGlassEdgePainter(
-                radius: widget.radius,
-                dark: widget.dark,
-                refractive: quality == LiquidGlassMaterialQuality.rich,
+    // Clip the backdrop and sheen separately so the contact shadow can paint
+    // outside the surface, while the highlight stays behind the foreground.
+    final face = DecoratedBox(
+      decoration: decoration,
+      child: opaque
+          ? null
+          : ClipRRect(
+              borderRadius: widget.borderRadius,
+              child: CustomPaint(
+                painter: _LiquidGlassEdgePainter(
+                  radius: widget.radius,
+                  dark: widget.dark,
+                  refractive: rich,
+                ),
               ),
-        child: material,
-      ),
+            ),
+    );
+    if (!blur) return face;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(
+          borderRadius: widget.borderRadius,
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: const SizedBox.expand(),
+          ),
+        ),
+        face,
+      ],
     );
   }
 

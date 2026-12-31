@@ -15,6 +15,7 @@
 		5D1C84B5C65374D3F405FEAF /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B2373FF26BF2DA2173B5108A /* Pods_RunnerTests.framework */; };
 		64DA5641E16DFBFCB7C55C66 /* NativeSliderUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E010EB7B2BF9094622FE880A /* NativeSliderUITests.swift */; };
 		CC2C69AD55B045D68E832BA9 /* NativeAccessibilityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1810A9BCC484C98998E2831 /* NativeAccessibilityUITests.swift */; };
+		25D94639D67248B08760DD91 /* NativeDuoUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B84B926CF27B4EB7A4D2E512 /* NativeDuoUITests.swift */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -82,6 +83,7 @@
 		D8EA8645F4C8186C4D4ACA60 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		E010EB7B2BF9094622FE880A /* NativeSliderUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NativeSliderUITests.swift; sourceTree = "<group>"; };
 		D1810A9BCC484C98998E2831 /* NativeAccessibilityUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NativeAccessibilityUITests.swift; sourceTree = "<group>"; };
+		B84B926CF27B4EB7A4D2E512 /* NativeDuoUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NativeDuoUITests.swift; sourceTree = "<group>"; };
 		F77FEB2AAECA99CF91506152 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		9FFE104ED89E4B6E9903F6B6 /* NativeFirstPaletteUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeFirstPaletteUITests.swift; sourceTree = "<group>"; };
 		F9635AF19EB2477DB6B7F01A /* NativeColorBaselineUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeColorBaselineUITests.swift; sourceTree = "<group>"; };
@@ -134,6 +136,7 @@
 			children = (
 				E010EB7B2BF9094622FE880A /* NativeSliderUITests.swift */,
 				D1810A9BCC484C98998E2831 /* NativeAccessibilityUITests.swift */,
+				B84B926CF27B4EB7A4D2E512 /* NativeDuoUITests.swift */,
 				F9635AF19EB2477DB6B7F01A /* NativeColorBaselineUITests.swift */,
 				9FFE104ED89E4B6E9903F6B6 /* NativeFirstPaletteUITests.swift */,
 			);
@@ -461,6 +464,7 @@
 			files = (
 				64DA5641E16DFBFCB7C55C66 /* NativeSliderUITests.swift in Sources */,
 				CC2C69AD55B045D68E832BA9 /* NativeAccessibilityUITests.swift in Sources */,
+				25D94639D67248B08760DD91 /* NativeDuoUITests.swift in Sources */,
 				AFEAB136E23346999CE49F31 /* NativeColorBaselineUITests.swift in Sources */,
 				3695A9AB43D04FC9BEB8C925 /* NativeFirstPaletteUITests.swift in Sources */,
 			);

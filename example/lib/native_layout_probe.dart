@@ -59,7 +59,9 @@ class _NativeLayoutProbePageState extends State<NativeLayoutProbePage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Native layout probe')),
     body: ListView(
-      padding: const EdgeInsets.all(20),
+      padding:
+          MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0) +
+          const EdgeInsets.all(20),
       children: [
         // Each pair is one icon without and with a long press, in the places
         // of the controls probe's first row.

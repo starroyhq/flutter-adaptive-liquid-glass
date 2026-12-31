@@ -84,9 +84,11 @@ class NativeCapsule extends StatefulWidget {
     this.standaloneIcon = false,
     this.small = false,
     this.bar = false,
+    this.barHeight = NativeButtonLayout.barHeight,
     this.expand = false,
     this.menu,
     this.menuTriggerChild,
+    this.scrollViewportWidth = double.infinity,
   }) : assert(!standaloneIcon || (!grouped && items.length == 1)),
        assert(!loading || (!grouped && items.length == 1)),
        assert(!small || !grouped),
@@ -100,11 +102,16 @@ class NativeCapsule extends StatefulWidget {
   final List<NativeCapsuleItem> items;
   final bool grouped, prominent, loading;
   final bool small, bar, expand;
+  final double barHeight;
   final Color? foregroundColor;
   final NativeCapsuleMenu? menu;
 
   /// Flutter-painted content under a plain native menu button.
   final Widget? menuTriggerChild;
+
+  /// A navigation tray shares horizontal drags with its viewport when the
+  /// capsule's estimated or measured content width exceeds this limit.
+  final double scrollViewportWidth;
 
   /// A single icon-only button, with or without a long press, drawn as the
   /// standalone glass icon button: a semibold symbol, or a glyph bitmap
@@ -427,6 +434,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
       'standaloneIcon': widget.standaloneIcon,
       'small': widget.small,
       'bar': widget.bar,
+      if (widget.bar) 'barHeight': widget.barHeight,
       'customMenuTrigger': widget.menuTriggerChild != null,
       'prominent': widget.prominent,
       'loading': widget.loading,
@@ -530,6 +538,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
       widget.standaloneIcon,
       widget.small,
       widget.bar,
+      widget.barHeight,
       menu != null,
       widget.menuTriggerChild != null,
       Object.hashAll(
@@ -573,7 +582,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
     final generation = _viewGeneration;
     var estimate = widget.grouped && widget.items.length > 1 ? 8.0 : 0.0;
     var height = widget.bar
-        ? NativeButtonLayout.barHeight
+        ? widget.barHeight
         : widget.small
         ? NativeButtonLayout.smallHeight
         : NativeButtonLayout.height;
@@ -594,7 +603,7 @@ class _NativeCapsuleState extends State<NativeCapsule>
         small: widget.small,
         bar: widget.bar,
       );
-      estimate += layout.width;
+      estimate += widget.bar ? math.max(layout.width, height) : layout.width;
       if (!widget.grouped && !widget.bar && layout.contentHeight > height) {
         height = layout.contentHeight;
       }
@@ -604,13 +613,9 @@ class _NativeCapsuleState extends State<NativeCapsule>
         : estimate;
     final boxWidth = widget.small
         ? math.max(NativeButtonLayout.minimumHit, intrinsicWidth)
-        : widget.bar
-        ? math.max(NativeButtonLayout.barHeight, intrinsicWidth)
         : intrinsicWidth;
     final boxHeight = widget.small
         ? math.max(NativeButtonLayout.minimumHit, height)
-        : widget.bar
-        ? NativeButtonLayout.barHeight
         : height;
     if (widget.standaloneIcon && !_iconsReady) {
       final item = widget.items.single;
@@ -635,22 +640,20 @@ class _NativeCapsuleState extends State<NativeCapsule>
             // Give UIKit the initial touch for its press-and-drag gesture.
             if (menu.enabled)
               Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
-          ] else if (hasAnyItemMenu) ...[
-            if (hasEnabledItemMenu)
-              Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new)
-            else ...[
-              if (widget.items.any((item) => item.onPressed != null))
-                Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-              if (widget.items.any((item) => item.onLongPress != null))
-                Factory<LongPressGestureRecognizer>(
-                  () => LongPressGestureRecognizer(),
-                ),
-            ],
+          ] else if (hasEnabledItemMenu &&
+              boxWidth <= widget.scrollViewportWidth) ...[
+            Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
           ] else ...[
-            Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-            if (widget.items.any((item) => item.onLongPress != null))
+            // A single UIKit view hosts the whole group. An eager recognizer
+            // on even one off-screen menu would trap every horizontal drag.
+            if (!hasAnyItemMenu ||
+                hasEnabledItemMenu ||
+                widget.items.any((item) => item.onPressed != null))
+              Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
+            if (hasEnabledItemMenu ||
+                widget.items.any((item) => item.onLongPress != null))
               Factory<LongPressGestureRecognizer>(
-                () => LongPressGestureRecognizer(),
+                LongPressGestureRecognizer.new,
               ),
           ],
         },

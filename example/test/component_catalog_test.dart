@@ -12,6 +12,52 @@ import '../integration_test/components_test.dart'
 
 void main() {
   testWidgets(
+    'the catalog can change fallback quality without losing a draft',
+    (tester) async {
+      await tester.pumpWidget(
+        const LiquidGlassMaterialCapabilitiesScope(
+          capabilities: LiquidGlassMaterialCapabilities(
+            supportsBackdropFilter: true,
+          ),
+          child: ComponentCatalogApp(initialMode: LiquidGlassMode.fallback),
+        ),
+      );
+      tester
+          .widget<LiquidGlassTabBar>(find.byType(LiquidGlassTabBar))
+          .onSelected(3);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('catalog-search'));
+      final editor = find.descendant(
+        of: field,
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'Pending draft');
+      await dismissKeyboard(tester);
+      final state = tester.state(editor);
+      expect(
+        find.descendant(of: field, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      await tester.tap(find.bySemanticsLabel('Appearance'));
+      await tester.pumpAndSettle();
+      final quality = find.byKey(const ValueKey('catalog-quality-opaque'));
+      await reveal(tester, quality);
+      await tester.tap(quality);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(quality).selected, isTrue);
+      await reveal(tester, find.text('Done'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(tester.state(editor), same(state));
+      expect(find.text('Pending draft'), findsOneWidget);
+      expect(
+        find.descendant(of: field, matching: find.byType(BackdropFilter)),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
     'owned interactions include long press, repeat and date scrolling',
     exerciseOwnedInteractions,
   );

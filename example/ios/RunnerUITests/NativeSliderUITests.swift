@@ -12,7 +12,7 @@ final class NativeSliderUITests: XCTestCase {
   }
 
   func testSlowForwardAndReverseDragsKeepOneEditingCycle() throws {
-    let renderer = app.staticTexts["21 component capabilities · native"]
+    let renderer = app.descendants(matching: .any)["catalog-renderer-native"]
     XCTAssertTrue(renderer.waitForExistence(timeout: 20), "Use an iOS 26+ runtime with native rendering")
 
     let slider = app.sliders["Preview level"]

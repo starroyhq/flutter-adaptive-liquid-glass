@@ -28,8 +28,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private let standalone: Bool
   /// A standalone button uses the compact 34-point capsule inside a 44-point touch box.
   private let small: Bool
-  /// A navigation bar button or group: 44 points tall at every text size.
+  /// Navigation controls have a fixed height at every text size.
   private let bar: Bool
+  private let barHeight: CGFloat
   private let customMenuTrigger: Bool
   /// Flutter's text direction, which orders the buttons and places each
   /// image beside its title, independently of the device language.
@@ -54,13 +55,14 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
   private var interactionEpoch = 0
   private var sequence = 0
 
-  private var minVisualSide: CGFloat { bar ? 44 : (small ? 34 : 48) }
+  private var minVisualSide: CGFloat { bar ? barHeight : (small ? 34 : 48) }
 
   init(frame: CGRect, identifier: Int64, arguments: [String: Any], messenger: FlutterBinaryMessenger, suppression: AdaptiveLiquidGlassSuppression) {
     grouped = arguments["grouped"] as? Bool ?? false
     standalone = arguments["standaloneIcon"] as? Bool ?? false
     small = arguments["small"] as? Bool ?? false
     bar = arguments["bar"] as? Bool ?? false
+    barHeight = CGFloat((arguments["barHeight"] as? NSNumber)?.doubleValue ?? 44)
     customMenuTrigger = arguments["customMenuTrigger"] as? Bool ?? false
     rightToLeft = arguments["rtl"] as? Bool == true
     fontSize = CGFloat((arguments["fontSize"] as? NSNumber)?.doubleValue ?? 17)
@@ -80,7 +82,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     if let groupEffect {
       groupEffect.frame = container.bounds
       groupEffect.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      groupEffect.layer.cornerRadius = bar ? 22 : 24
+      groupEffect.layer.cornerRadius = minVisualSide / 2
       groupEffect.layer.cornerCurve = .continuous
       groupEffect.clipsToBounds = true
       container.addSubview(groupEffect)
@@ -180,8 +182,8 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
       if !customMenuTrigger {
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: minVisualSide).isActive = true
         if bar {
-          button.heightAnchor.constraint(equalToConstant: 44).isActive = true
-          if standalone { button.widthAnchor.constraint(equalToConstant: 44).isActive = true }
+          button.heightAnchor.constraint(equalToConstant: barHeight).isActive = true
+          if standalone { button.widthAnchor.constraint(equalToConstant: barHeight).isActive = true }
         } else if small && standalone {
           button.widthAnchor.constraint(equalToConstant: 34).isActive = true
           button.heightAnchor.constraint(equalToConstant: 34).isActive = true
@@ -223,11 +225,9 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         let width = self.buttons.reduce(groupInset) {
           $0 + max(minSide, $1.intrinsicContentSize.width)
         }
-        let height: CGFloat = self.bar
-          ? 44
-          : self.small
+        let height: CGFloat = self.small
           ? max(minSide, ceil(self.buttons.first?.intrinsicContentSize.height ?? minSide))
-          : 48
+          : minSide
         result(["width": ceil(width), "height": height])
       case "setSuppressed":
         let state = call.arguments as? [String: Any] ?? [:]
@@ -264,19 +264,19 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
     var symbolConfiguration: UIImage.SymbolConfiguration?
     var image: UIImage?
     if let symbol = item["symbol"] as? String {
-      // A symbol's point size is a font size, so a 22-point symbol is far
-      // larger than a 22-point Material icon. Beside a title the symbol takes
-      // the title's font, as UIKit's own buttons do; alone, or at a requested
-      // size, it takes the font size whose glyph matches that icon size. A
-      // standalone icon keeps the semibold weight it was drawn with before.
-      let configuration = standalone
-        ? UIImage.SymbolConfiguration(
-            pointSize: iconSize * Self.symbolScale, weight: .semibold, scale: .medium)
-        : requestedIconSize == nil && title != nil
-        ? UIImage.SymbolConfiguration(
-            font: UIFont.systemFont(ofSize: fontSize, weight: .semibold), scale: .medium)
-        : UIImage.SymbolConfiguration(
-            pointSize: iconSize * Self.symbolScale, weight: .regular, scale: .medium)
+      // The Duo bar uses large, medium-weight symbols with UIKit's optical
+      // alignment, including when a side action returns to the top row.
+      let systemBarSymbol = bar && barHeight > 44 && requestedIconSize == nil
+      let configuration: UIImage.SymbolConfiguration
+      if systemBarSymbol {
+        configuration = .init(pointSize: fontSize, weight: .medium, scale: .large)
+      } else if !standalone && requestedIconSize == nil && title != nil {
+        configuration = .init(font: UIFont.systemFont(ofSize: fontSize, weight: .semibold), scale: .medium)
+      } else {
+        // A symbol takes a font size. Scale it to match a Material glyph.
+        configuration = .init(pointSize: iconSize * Self.symbolScale,
+                              weight: standalone ? .semibold : .regular, scale: .medium)
+      }
       // A semantic symbol such as arrow.backward or chevron.forward has a
       // variant for each layout direction, chosen by this trait rather than
       // by the semantic content attribute. Explicit and symmetric symbols,
@@ -288,7 +288,7 @@ private final class AdaptiveLiquidGlassCapsule: NSObject, FlutterPlatformView {
         withConfiguration: configuration.withTraitCollection(layoutDirection)
       ) {
         symbolConfiguration = configuration
-        image = standalone
+        image = standalone && !systemBarSymbol
           // UIKit centres a symbol's typographic box, which leaves the ink of
           // a glyph such as a trash can off centre; the SwiftUI button this
           // replaces centred the ink.

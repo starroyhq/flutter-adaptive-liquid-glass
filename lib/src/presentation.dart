@@ -2,13 +2,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'feedback.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'feedback.dart';
 import 'native_visibility.dart';
-
 import 'surface.dart';
 import 'theme.dart';
+import 'window_geometry.dart';
+import 'window_geometry_builder.dart';
 
 /// A centered alert or an action sheet presented near the bottom safe area.
 enum LiquidGlassAlertStyle { alert, actionSheet }
@@ -50,6 +51,7 @@ class LiquidGlassAlertAction<T> {
 /// `Navigator.pop<T>(context, result)` has the usual Navigator behavior.
 /// [barrierColor] replaces the default scrim: 20% black in a light theme,
 /// 48% in a dark one.
+/// [anchorPoint] selects the nearest fold-separated pane in window coordinates.
 Future<T?> showLiquidGlassAlert<T>({
   required BuildContext context,
   required List<LiquidGlassAlertAction<T>> actions,
@@ -61,6 +63,7 @@ Future<T?> showLiquidGlassAlert<T>({
   RouteSettings? routeSettings,
   String? semanticLabel,
   Color? barrierColor,
+  Offset? anchorPoint,
 }) {
   if (actions.isEmpty) {
     throw ArgumentError.value(actions, 'actions', 'Must not be empty.');
@@ -79,6 +82,8 @@ Future<T?> showLiquidGlassAlert<T>({
         style == LiquidGlassAlertStyle.actionSheet &&
         LiquidGlassTheme.modeOf(context) != LiquidGlassMode.native,
     barrierColor: barrierColor ?? _modalBarrier(context),
+    anchorPoint: anchorPoint,
+    preferLowerPane: style == LiquidGlassAlertStyle.actionSheet,
     builder: (context) => _Alert<T>(
       title: title,
       content: content,
@@ -109,6 +114,8 @@ Future<T?> showLiquidGlassAlert<T>({
 ///
 /// [barrierColor] replaces the default scrim: 20% black in a light theme, 48%
 /// in a dark one.
+/// [anchorPoint] selects a pane in window coordinates. A horizontal fold
+/// defaults to the lower pane; a vertical fold defaults to the leading pane.
 Future<T?> showLiquidGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -125,6 +132,7 @@ Future<T?> showLiquidGlassSheet<T>({
   RouteSettings? routeSettings,
   String? semanticLabel,
   Color? barrierColor,
+  Offset? anchorPoint,
 }) {
   if (!fitContent && (detents.isEmpty || !detents.contains(initialDetent))) {
     throw ArgumentError('detents must contain the initialDetent.');
@@ -137,6 +145,8 @@ Future<T?> showLiquidGlassSheet<T>({
     barrierDismissible: barrierDismissible,
     settings: routeSettings,
     slide: true,
+    anchorPoint: anchorPoint,
+    preferLowerPane: true,
     barrierColor: barrierColor ?? _modalBarrier(context),
     builder: (context) => fitContent
         ? _FitSheet(
@@ -201,6 +211,7 @@ Future<T?> showLiquidGlassPopover<T>({
     barrierColor: barrierColor ?? Colors.black.withValues(alpha: .08),
     // The popover scales itself from its anchor edge; the route only fades.
     scale: false,
+    followsAnchor: true,
     builder: (context) => _Popover(
       anchorContext: anchorContext,
       builder: builder,
@@ -228,13 +239,26 @@ Future<T?> _showPopup<T>({
   bool? requestFocus,
   bool slide = false,
   bool scale = true,
+  Offset? anchorPoint,
+  bool preferLowerPane = false,
+  bool followsAnchor = false,
   required Color barrierColor,
 }) {
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
   final localGlass = LiquidGlassTheme.of(context);
   return navigator.push<T>(
     _GlassPopupRoute<T>(
-      builder: builder,
+      // A popover chooses its own pane on every anchor move.
+      builder: (context) => withWindowGeometry(
+        context,
+        (context) => followsAnchor
+            ? builder(context)
+            : _PopupPane(
+                anchorPoint: anchorPoint,
+                preferLower: preferLowerPane,
+                builder: (context, _) => builder(context),
+              ),
+      ),
       dismissible: barrierDismissible,
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
@@ -256,6 +280,96 @@ Future<T?> _showPopup<T>({
       requestFocus: requestFocus,
     ),
   );
+}
+
+/// Only the popup content is confined. The barrier still covers the chosen
+/// Navigator. Preserve this subtree as the window folds, unfolds or resizes.
+class _PopupPane extends StatelessWidget {
+  const _PopupPane({
+    required this.builder,
+    this.anchorPoint,
+    this.overlayAnchor,
+    this.preferLower = false,
+  });
+
+  final Widget Function(BuildContext, Offset) builder;
+  final Offset? anchorPoint;
+  final Offset? overlayAnchor;
+  final bool preferLower;
+
+  @override
+  Widget build(BuildContext context) {
+    final geometry = LiquidGlassWindowGeometry.of(context);
+    final media = MediaQuery.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = Offset.zero & constraints.biggest;
+        var pane = viewport;
+        var localMedia = media;
+        if (geometry.activeDivision != null) {
+          // An inner Navigator's overlay may itself be offset or already lie
+          // entirely in one pane. Geometry is measured in the Flutter window.
+          final render = Navigator.of(
+            context,
+          ).overlay?.context.findRenderObject();
+          final overlay = render is RenderBox && render.attached
+              ? render
+              : null;
+          Offset global(Offset point) => overlay?.localToGlobal(point) ?? point;
+          Offset local(Offset point) => overlay?.globalToLocal(point) ?? point;
+          final visible = Rect.fromPoints(
+            global(viewport.topLeft),
+            global(viewport.bottomRight),
+          );
+          final target = overlayAnchor == null
+              ? anchorPoint
+              : global(overlayAnchor!);
+          var selected = geometry
+              .subScreenFor(
+                anchorPoint: target,
+                textDirection: Directionality.of(context),
+                preferSecondaryOnHorizontalDivision: preferLower,
+              )
+              .intersect(visible);
+          if (selected.isEmpty) {
+            selected = geometry
+                .subScreenFor(anchorPoint: visible.center)
+                .intersect(visible);
+          }
+          if (!selected.isEmpty && selected.isFinite) {
+            final clipped = Rect.fromPoints(
+              local(selected.topLeft),
+              local(selected.bottomRight),
+            ).intersect(viewport);
+            if (clipped.isFinite && !clipped.isEmpty) {
+              pane = clipped;
+              final mediaRect = (media.size == geometry.size ? selected : pane)
+                  .intersect(Offset.zero & media.size);
+              if (!mediaRect.isEmpty) {
+                localMedia = media
+                    .removeDisplayFeatures(mediaRect)
+                    .copyWith(size: pane.size);
+              }
+            }
+          }
+        }
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            pane.left,
+            pane.top,
+            viewport.right - pane.right,
+            viewport.bottom - pane.bottom,
+          ),
+          child: MediaQuery(
+            data: localMedia,
+            child: Builder(
+              builder: (context) => builder(context, pane.topLeft),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Lets Flutter content that an app paints above the package's alerts,
@@ -1137,7 +1251,10 @@ class _PopoverState extends State<_Popover> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _PopupPane(overlayAnchor: _anchor?.center, builder: _buildInPane);
+
+  Widget _buildInPane(BuildContext context, Offset origin) {
     final media = MediaQuery.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1155,7 +1272,7 @@ class _PopoverState extends State<_Popover> {
                 12,
           ),
         );
-        final anchor = _anchor;
+        final anchor = _anchor?.shift(-origin);
         if (anchor == null) return const SizedBox.expand();
         final glass = LiquidGlassTheme.of(context);
         final animation = ModalRoute.of(context)?.animation;

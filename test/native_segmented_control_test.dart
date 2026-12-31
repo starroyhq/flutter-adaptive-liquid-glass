@@ -213,6 +213,39 @@ void main() {
     ]);
   }, variant: _ios);
 
+  testWidgets('queued choices cannot change a covered or inactive page', (
+    tester,
+  ) async {
+    final values = <int>[];
+    await tester.pumpWidget(host(control(onChanged: values.add)));
+    final id = last;
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    showDialog<void>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => const AlertDialog(title: Text('Cover')),
+    );
+    await tester.pumpAndSettle();
+    await send('valueChanged', 2);
+    await tester.pump();
+    expect(values, isEmpty);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    try {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await send('valueChanged', 1);
+      await tester.pump();
+      expect(values, isEmpty);
+    } finally {
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    expect(sent(id, 'setSelectedIndex'), [
+      {'index': 0, 'animated': true},
+      {'index': 0, 'animated': true},
+    ]);
+    await send('valueChanged', 1);
+    expect(values, [1]);
+  }, variant: _ios);
+
   testWidgets('a parent that rebuilds without adopting reverts once', (
     tester,
   ) async {

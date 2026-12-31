@@ -104,9 +104,9 @@ class _NewControlsExampleState extends State<NewControlsExample> {
         child: ListView(
           key: const ValueKey('new-controls-list'),
           padding: EdgeInsets.fromLTRB(
-            16,
+            padding.left + 16,
             padding.top + bar + 8,
-            16,
+            padding.right + 16,
             padding.bottom + 96,
           ),
           children: [

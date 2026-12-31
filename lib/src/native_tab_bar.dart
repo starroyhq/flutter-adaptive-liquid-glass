@@ -6,6 +6,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'actions.dart';
+import 'feedback.dart';
+import 'menu_data.dart';
 import 'native_icon_raster.dart';
 import 'native_tab_item.dart';
 import 'native_visibility.dart';
@@ -28,6 +31,9 @@ class NativeTabBar extends StatefulWidget {
     required this.onTabSelected,
     this.action,
     this.onActionPressed,
+    this.verticalOnLeft,
+    this.leadingBarActions = const [],
+    this.barActions = const [],
   });
 
   final List<NativeTabItem> items;
@@ -38,6 +44,14 @@ class NativeTabBar extends StatefulWidget {
   /// The separate round button after the tabs, which never selects a tab.
   final NativeTabItem? action;
   final VoidCallback? onActionPressed;
+
+  /// The physical side of the platform view, independent of text direction.
+  /// Null for a horizontal tab bar.
+  final bool? verticalOnLeft;
+  bool get vertical => verticalOnLeft != null;
+
+  final List<LiquidGlassAction> leadingBarActions;
+  final List<LiquidGlassAction> barActions;
 
   /// The platform view type registered by the iOS plugin.
   static const viewType = 'flutter_adaptive_liquid_glass/tab-bar';
@@ -56,16 +70,13 @@ class NativeTabBar extends StatefulWidget {
   State<NativeTabBar> createState() => _NativeTabBarState();
 }
 
-/// Set once a system tab bar reports that UIKit puts its tabs in the vertical
-/// bar at the screen edge (iOS 27.1 and later, as on iPhone Duo), where only
-/// the selected tab shows. Tab bars then draw the Flutter bar for the rest of
-/// the process.
-final nativeTabBarInVerticalBar = ValueNotifier<bool>(false);
-
 class _NativeTabBarState extends State<NativeTabBar> {
   MethodChannel? _channel;
   List<Map<String, Object?>>? _tabs;
   Map<String, Object?>? _action;
+  List<Map<String, Object?>> _leadingBarItems = const [];
+  List<Map<String, Object?>> _barItems = const [];
+  Map<String, Map<int, String>> _menuValues = const {};
   int _payloadVersion = 0;
   int _payloadRequest = 0;
   late int _structure;
@@ -76,7 +87,32 @@ class _NativeTabBarState extends State<NativeTabBar> {
   static int _structureOf(NativeTabBar bar) => Object.hashAll([
     for (final item in bar.items) item.structuralSignature,
     bar.action?.structuralSignature,
+    bar.verticalOnLeft,
   ]);
+
+  // Callbacks are resolved from the current widget at dispatch time. A new
+  // closure alone must not recreate the controller on every tab selection.
+  static bool _sameBarActions(
+    List<LiquidGlassAction> a,
+    List<LiquidGlassAction> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x.id != y.id ||
+          x.label != y.label ||
+          x.sfSymbol != y.sfSymbol ||
+          x.icon != y.icon ||
+          !listEquals(x.iconPng, y.iconPng) ||
+          x.badge != y.badge ||
+          (x.onPressed == null) != (y.onPressed == null) ||
+          x.menu?.enabled != y.menu?.enabled ||
+          (x.menu != null && !sameMenuItems(x.menu!.items, y.menu!.items))) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Tabs first, then the action.
   static List<String?> _badgesOf(NativeTabBar bar) => [
@@ -96,7 +132,12 @@ class _NativeTabBarState extends State<NativeTabBar> {
   void didUpdateWidget(NativeTabBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     final structure = _structureOf(widget), badges = _badgesOf(widget);
-    if (structure != _structure) {
+    if (structure != _structure ||
+        !_sameBarActions(
+          oldWidget.leadingBarActions,
+          widget.leadingBarActions,
+        ) ||
+        !_sameBarActions(oldWidget.barActions, widget.barActions)) {
       _structure = structure;
       _badges = badges;
       unawaited(_preparePayloads());
@@ -106,12 +147,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
       _invoke('updateBadges', badges);
     }
     if (oldWidget.currentIndex != widget.currentIndex) {
-      if (_lastNativeSelectedIndex == widget.currentIndex) {
-        // The native bar selected this tab itself.
-        _lastNativeSelectedIndex = null;
-      } else {
+      // Only the current frame can adopt a native choice.
+      if (_lastNativeSelectedIndex != widget.currentIndex) {
         _invoke('setSelectedIndex', widget.currentIndex);
       }
+      _lastNativeSelectedIndex = null;
     }
   }
 
@@ -132,6 +172,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   Future<void> _preparePayloads() async {
     final request = ++_payloadRequest;
+    _lastNativeSelectedIndex = null;
     Future<Map<String, Object?>> payload(NativeTabItem item) async {
       final symbol = item.symbol, icon = item.icon;
       if (symbol != null || icon == null) {
@@ -155,14 +196,50 @@ class _NativeTabBarState extends State<NativeTabBar> {
       };
     }
 
+    final menuValues = <String, Map<int, String>>{};
+    Future<Map<String, Object?>> barItem(LiquidGlassAction item) async {
+      final menu = item.menu;
+      final entries = menu == null
+          ? null
+          : snapshotMenuItems(menu.items, <String>{});
+      final icon = item.icon;
+      final image =
+          item.iconPng ??
+          (icon == null || item.sfSymbol != null
+              ? null
+              : await nativeIconPng(icon, canvasSize: 22, glyphSize: 18));
+      final payload = entries == null ? null : await prepareNativeMenu(entries);
+      if (payload != null) menuValues[item.id] = payload.values;
+      return {
+        'id': item.id,
+        'label': item.label,
+        'symbol': item.sfSymbol,
+        'png': image,
+        'template': item.iconPng == null,
+        'mirror': item.iconPng == null && (icon?.matchTextDirection ?? false),
+        'badge': item.badge,
+        'enabled': menu == null
+            ? item.onPressed != null
+            : menu.enabled && menu.items.isNotEmpty,
+        if (payload != null) 'menu': payload.items,
+      };
+    }
+
     final action = widget.action;
-    final tabs = await Future.wait(widget.items.map(payload));
-    final actionPayload = action == null ? null : await payload(action);
+    final (tabs, actionPayload, leadingPayload, barPayload) = await (
+      Future.wait(widget.items.map(payload)),
+      action == null ? Future<Map<String, Object?>?>.value() : payload(action),
+      Future.wait(widget.leadingBarActions.map(barItem)),
+      Future.wait(widget.barActions.map(barItem)),
+    ).wait;
     if (!mounted || request != _payloadRequest) return;
     setState(() {
       _tabs = tabs;
       _action = actionPayload;
-      ++_payloadVersion;
+      _leadingBarItems = leadingPayload;
+      _barItems = barPayload;
+      _menuValues = menuValues;
+      _payloadVersion = request;
     });
   }
 
@@ -175,8 +252,10 @@ class _NativeTabBarState extends State<NativeTabBar> {
     );
   }
 
-  Future<void> _handle(MethodCall call) async {
-    if (!mounted) return;
+  Future<void> _handle(MethodCall call, int version) async {
+    // The previous bar can still be visible while the new bitmaps are drawn.
+    // Its numeric indices refer to the previous list of tabs.
+    if (!mounted || version != _payloadRequest) return;
     switch (call.method) {
       case 'tabSelected':
         final index = call.arguments;
@@ -185,23 +264,44 @@ class _NativeTabBarState extends State<NativeTabBar> {
         widget.onTabSelected(index);
         // Revert the native selection when the parent did not adopt it.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || widget.currentIndex == index) return;
+          if (!mounted || _lastNativeSelectedIndex != index) return;
           _lastNativeSelectedIndex = null;
-          _invoke('setSelectedIndex', widget.currentIndex);
+          if (widget.currentIndex != index) {
+            _invoke('setSelectedIndex', widget.currentIndex);
+          }
         });
         WidgetsBinding.instance.ensureVisualUpdate();
       case 'actionPressed':
         widget.onActionPressed?.call();
-      case 'verticalBar':
-        nativeTabBarInVerticalBar.value = true;
+      case 'barAction':
+        final arguments = call.arguments;
+        if (arguments is! Map || !LiquidGlassFeedback.canInteract(context)) {
+          return;
+        }
+        for (final item in widget.leadingBarActions.followedBy(
+          widget.barActions,
+        )) {
+          if (item.id != arguments['id']) continue;
+          final menu = item.menu;
+          if (menu == null &&
+              arguments['selection'] == null &&
+              item.onPressed != null) {
+            LiquidGlassFeedback.tap(context);
+            item.onPressed!();
+          } else if (menu != null && menu.enabled) {
+            final selected = _menuValues[item.id]?[arguments['selection']];
+            if (selected != null) menu.onSelected(selected);
+          }
+          return;
+        }
     }
   }
 
-  void _created(int id) {
-    if (!mounted) return;
+  void _created(int id, int version) {
+    if (!mounted || version != _payloadRequest) return;
     _channel?.setMethodCallHandler(null);
     final channel = MethodChannel('${NativeTabBar.viewType}/$id');
-    channel.setMethodCallHandler(_handle);
+    channel.setMethodCallHandler((call) => _handle(call, version));
     _channel = channel;
     // The selection or the route may have changed since the view was created.
     _invoke('setSelectedIndex', widget.currentIndex);
@@ -235,19 +335,24 @@ class _NativeTabBarState extends State<NativeTabBar> {
 
   Widget _buildBar(BuildContext context, BoxConstraints constraints) {
     final tabs = _tabs, action = _action, route = _routeState!;
+    final version = _payloadVersion;
+    final width = constraints.hasBoundedWidth
+        ? constraints.maxWidth
+        : MediaQuery.sizeOf(context).width;
+    final height = widget.vertical
+        ? constraints.maxHeight
+        : NativeTabBar.height + NativeTabBar.glassOverflow;
     if (tabs == null || (widget.action != null && action == null)) {
-      return const SizedBox();
+      return SizedBox(width: width, height: height);
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return SizedBox(
-      width: constraints.hasBoundedWidth
-          ? constraints.maxWidth
-          : MediaQuery.sizeOf(context).width,
-      height: NativeTabBar.height + NativeTabBar.glassOverflow,
+      width: width,
+      height: height,
       child: UiKitView(
         key: ValueKey(
-          Object.hash(_payloadVersion, widget.selectedItemColor, dark, rtl),
+          Object.hash(version, widget.selectedItemColor, dark, rtl),
         ),
         viewType: NativeTabBar.viewType,
         creationParams: {
@@ -264,12 +369,17 @@ class _NativeTabBarState extends State<NativeTabBar> {
           'selectedItemColor': widget.selectedItemColor.toARGB32(),
           'brightness': dark ? 'dark' : 'light',
           'rtl': rtl,
-          'glassOverflow': NativeTabBar.glassOverflow,
+          'glassOverflow': widget.vertical ? 0.0 : NativeTabBar.glassOverflow,
+          if (widget.vertical) ...{
+            'verticalOnLeft': widget.verticalOnLeft,
+            'leadingBarActions': _leadingBarItems,
+            'barActions': _barItems,
+          },
           'suppressed': route.suppressed,
           'popupOwner': route.popupOwner,
         },
         creationParamsCodec: const StandardMessageCodec(),
-        onPlatformViewCreated: _created,
+        onPlatformViewCreated: (id) => _created(id, version),
         gestureRecognizers: {
           Factory<TapGestureRecognizer>(TapGestureRecognizer.new),
         },

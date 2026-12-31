@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+
+part 'hinge.dart';
 
 /// A size class reported by UIKit for an axis of the current window.
 enum LiquidGlassWindowSizeClass { compact, regular }
@@ -60,6 +63,7 @@ class LiquidGlassWindowGeometry {
     required this.horizontalSizeClass,
     required this.verticalSizeClass,
     required this.verticalBarEdge,
+    required this.topBarFrame,
     required this.displayFeatures,
     required this.reservedRegions,
     required this.windowControlMargins,
@@ -80,6 +84,12 @@ class LiquidGlassWindowGeometry {
   /// UIKit's recommended vertical navigation edge, when available.
   final LiquidGlassVerticalBarEdge? verticalBarEdge;
 
+  /// UIKit's layout guide for a 48-point top bar, in window coordinates.
+  ///
+  /// On supported iPhones this row can share the top inset with the status
+  /// items. [safeArea] still describes where page content can begin.
+  final Rect? topBarFrame;
+
   /// Flutter display features supplemented by active UIKit divisions.
   final List<DisplayFeature> displayFeatures;
 
@@ -92,14 +102,118 @@ class LiquidGlassWindowGeometry {
   /// margins. Use them as content margins for controls near window corners.
   final EdgeInsets? windowControlMargins;
 
+  Iterable<LiquidGlassReservedRegion> get _divisions => reservedRegions.where(
+    (r) => r.kind == LiquidGlassReservedRegionKind.division,
+  );
+
+  /// The first active fold or hinge. Use [subScreens] for multiple divisions.
+  LiquidGlassReservedRegion? get activeDivision =>
+      _divisions.where((r) => r.isActive).firstOrNull;
+
+  /// The first inactive division, for example a fully open, flat fold.
+  LiquidGlassReservedRegion? get inactiveDivision =>
+      _divisions.where((r) => !r.isActive).firstOrNull;
+
+  /// Active system or hardware obstructions, in window coordinates.
+  List<LiquidGlassReservedRegion> get activeOcclusions => List.unmodifiable(
+    reservedRegions.where(
+      (r) => r.isActive && r.kind == LiquidGlassReservedRegionKind.occlusion,
+    ),
+  );
+
+  /// Whether an active division separates left and right panes.
+  bool get hasVerticalDivision => _divisions.any(
+    (r) => r.isActive && r.bounds.top <= 0 && r.bounds.bottom >= size.height,
+  );
+
+  /// Whether an active division separates upper and lower panes.
+  bool get hasHorizontalDivision => _divisions.any(
+    (r) => r.isActive && r.bounds.left <= 0 && r.bounds.right >= size.width,
+  );
+
+  /// Panes created by active, spanning divisions. A corner camera or an
+  /// inactive fold never narrows a whole page.
+  List<Rect> get subScreens {
+    final window = Offset.zero & size;
+    final avoid = _divisions
+        .where((r) => r.isActive)
+        .map((r) => r.bounds)
+        .where(
+          (r) =>
+              r.right > 0 &&
+              r.bottom > 0 &&
+              r.left < size.width &&
+              r.top < size.height,
+        );
+    final panes = DisplayFeatureSubScreen.subScreensInBounds(window, avoid);
+    return List.unmodifiable(panes.isEmpty ? [window] : panes);
+  }
+
+  /// Returns the pane closest to a window-space [anchorPoint]. Without one,
+  /// use the reading-order start, optionally preferring the lower pane.
+  Rect subScreenFor({
+    Offset? anchorPoint,
+    TextDirection textDirection = TextDirection.ltr,
+    bool preferSecondaryOnHorizontalDivision = false,
+  }) {
+    final target =
+        anchorPoint ??
+        Offset(
+          textDirection == TextDirection.rtl ? size.width : 0,
+          preferSecondaryOnHorizontalDivision ? size.height : 0,
+        );
+    final panes = subScreens;
+    double distance(Rect rect) =>
+        (target -
+                Offset(
+                  target.dx.clamp(rect.left, rect.right).toDouble(),
+                  target.dy.clamp(rect.top, rect.bottom).toDouble(),
+                ))
+            .distanceSquared;
+    return panes.reduce((a, b) => distance(a) <= distance(b) ? a : b);
+  }
+
+  /// Edge clearances for a band in window coordinates. Use the component's
+  /// actual band, e.g. the navigation heading, to avoid reserving a camera's
+  /// entire column. Combine these with safe-area insets using the maximum.
+  EdgeInsets occlusionSafeInsets([Rect? region]) {
+    final target = region ?? (Offset.zero & size);
+    if (target.isEmpty) return EdgeInsets.zero;
+    var left = 0.0, right = 0.0, top = 0.0, bottom = 0.0;
+    for (final item in activeOcclusions) {
+      final overlap = target.intersect(item.bounds);
+      if (overlap.isEmpty) continue;
+      final atLeft = overlap.left == target.left;
+      final atRight = overlap.right == target.right;
+      final atTop = overlap.top == target.top;
+      final atBottom = overlap.bottom == target.bottom;
+      // A corner only affects controls in its band. Do not subtract the
+      // status area a second time from a page or a complete pane.
+      if (atLeft != atRight &&
+          (atTop && atBottom ||
+              region != null && target.width > target.height)) {
+        if (atLeft) left = math.max(left, overlap.width);
+        if (atRight) right = math.max(right, overlap.width);
+      } else if (atTop != atBottom &&
+          (atLeft && atRight ||
+              region != null && target.height > target.width)) {
+        if (atTop) top = math.max(top, overlap.height);
+        if (atBottom) bottom = math.max(bottom, overlap.height);
+      }
+    }
+    return EdgeInsets.fromLTRB(left, top, right, bottom);
+  }
+
   /// Reads and subscribes to changes in the nearest geometry scope.
   ///
   /// Outside a scope this uses the current [MediaQuery].
   static LiquidGlassWindowGeometry of(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<_WindowGeometryData>()
-          ?.geometry ??
-      _resolve(MediaQuery.of(context));
+      maybeOf(context) ?? _resolve(MediaQuery.of(context));
+
+  /// The nearest scoped window geometry, or null without a scope.
+  static LiquidGlassWindowGeometry? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_WindowGeometryData>()
+      ?.geometry;
 
   static LiquidGlassWindowGeometry _resolve(
     MediaQueryData media, [
@@ -141,6 +255,7 @@ class LiquidGlassWindowGeometry {
       horizontalSizeClass: native?.horizontalSizeClass,
       verticalSizeClass: native?.verticalSizeClass,
       verticalBarEdge: native?.verticalBarEdge,
+      topBarFrame: native?.topBarFrame,
       displayFeatures: List.unmodifiable(features),
       reservedRegions: List.unmodifiable(regions),
       windowControlMargins: native?.windowControlMargins,
@@ -171,6 +286,7 @@ class LiquidGlassWindowGeometry {
       horizontalSizeClass == other.horizontalSizeClass &&
       verticalSizeClass == other.verticalSizeClass &&
       verticalBarEdge == other.verticalBarEdge &&
+      topBarFrame == other.topBarFrame &&
       windowControlMargins == other.windowControlMargins &&
       listEquals(displayFeatures, other.displayFeatures) &&
       listEquals(reservedRegions, other.reservedRegions);
@@ -191,40 +307,65 @@ class LiquidGlassWindowGeometryScope extends StatefulWidget {
       _WindowGeometryScopeState();
 }
 
-final _nativeGeometryEvents = const EventChannel(
-  'flutter_adaptive_liquid_glass/window-geometry',
-).receiveBroadcastStream();
+// The plugin reports the current window once on subscription and thereafter
+// only on changes. Share that subscription and replay the latest measurement
+// to a page inserted above another page without an app-wide scope.
+final _nativeGeometry = _WindowEvents(
+  const EventChannel('flutter_adaptive_liquid_glass/window-geometry'),
+  _NativeWindowGeometry.fromMessage,
+);
+
+class _WindowEvents<T> extends ValueNotifier<T?> {
+  _WindowEvents(this._channel, this._decode) : super(null);
+
+  final EventChannel _channel;
+  final T? Function(Object?) _decode;
+  StreamSubscription<Object?>? _subscription;
+
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    _subscription ??= _channel.receiveBroadcastStream().listen(
+      (event) => value = _decode(event),
+      onError: (Object _) => value = null,
+    );
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (hasListeners) return;
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    value = null;
+  }
+}
 
 class _WindowGeometryScopeState extends State<LiquidGlassWindowGeometryScope> {
-  StreamSubscription<Object?>? _subscription;
-  _NativeWindowGeometry? _native;
+  final _listen = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-      _subscription = _nativeGeometryEvents.listen(
-        (event) {
-          final snapshot = _NativeWindowGeometry.fromMessage(event);
-          if (mounted) setState(() => _native = snapshot);
-        },
-        onError: (Object _) {
-          if (mounted && _native != null) setState(() => _native = null);
-        },
-      );
-    }
+    if (_listen) _nativeGeometry.addListener(_changed);
   }
+
+  void _changed() => setState(() {});
 
   @override
   void dispose() {
-    unawaited(_subscription?.cancel());
+    if (_listen) _nativeGeometry.removeListener(_changed);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final geometry = LiquidGlassWindowGeometry._resolve(media, _native);
+    final geometry = LiquidGlassWindowGeometry._resolve(
+      media,
+      _listen ? _nativeGeometry.value : null,
+    );
     return _WindowGeometryData(
       geometry: geometry,
       // Keep the Navigator and other descendants mounted as folds appear and disappear.
@@ -252,6 +393,7 @@ class _NativeWindowGeometry {
     required this.horizontalSizeClass,
     required this.verticalSizeClass,
     required this.verticalBarEdge,
+    required this.topBarFrame,
     required this.regions,
     required this.windowControlMargins,
   });
@@ -260,6 +402,7 @@ class _NativeWindowGeometry {
   final LiquidGlassWindowSizeClass? horizontalSizeClass;
   final LiquidGlassWindowSizeClass? verticalSizeClass;
   final LiquidGlassVerticalBarEdge? verticalBarEdge;
+  final Rect? topBarFrame;
   final List<LiquidGlassReservedRegion> regions;
   final EdgeInsets? windowControlMargins;
 
@@ -275,6 +418,7 @@ class _NativeWindowGeometry {
       return null;
     }
     final regions = value['reservedRegions'];
+    final bar = _rect(value['topBarFrame']);
     return _NativeWindowGeometry(
       size: Size(width, height),
       horizontalSizeClass: _sizeClass(value['horizontalSizeClass']),
@@ -284,6 +428,15 @@ class _NativeWindowGeometry {
         'trailing' => LiquidGlassVerticalBarEdge.trailing,
         _ => null,
       },
+      topBarFrame:
+          bar != null &&
+              !bar.isEmpty &&
+              bar.left >= 0 &&
+              bar.top >= 0 &&
+              bar.right <= width &&
+              bar.bottom <= height
+          ? bar
+          : null,
       regions: regions is List<Object?>
           ? regions.map(_reservedRegion).nonNulls.toList()
           : const [],
@@ -306,23 +459,10 @@ class _NativeWindowGeometry {
       _ => null,
     };
     final active = value['active'];
-    final x = _finite(value['x']);
-    final y = _finite(value['y']);
-    final width = _finite(value['width']);
-    final height = _finite(value['height']);
-    if (kind == null ||
-        active is! bool ||
-        x == null ||
-        y == null ||
-        width == null ||
-        height == null ||
-        width < 0 ||
-        height < 0 ||
-        (width == 0 && height == 0)) {
-      return null;
-    }
+    final bounds = _rect(value);
+    if (kind == null || active is! bool || bounds == null) return null;
     return LiquidGlassReservedRegion(
-      bounds: Rect.fromLTWH(x, y, width, height),
+      bounds: bounds,
       kind: kind,
       isActive: active,
       posture: switch (value['posture']) {
@@ -331,6 +471,24 @@ class _NativeWindowGeometry {
         _ => DisplayFeatureState.unknown,
       },
     );
+  }
+
+  static Rect? _rect(Object? value) {
+    if (value is! Map<Object?, Object?>) return null;
+    final x = _finite(value['x']);
+    final y = _finite(value['y']);
+    final width = _finite(value['width']);
+    final height = _finite(value['height']);
+    if (x == null ||
+        y == null ||
+        width == null ||
+        height == null ||
+        width < 0 ||
+        height < 0 ||
+        (width == 0 && height == 0)) {
+      return null;
+    }
+    return Rect.fromLTWH(x, y, width, height);
   }
 
   static EdgeInsets? _insets(Object? value) {

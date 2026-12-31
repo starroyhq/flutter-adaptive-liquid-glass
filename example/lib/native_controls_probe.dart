@@ -65,7 +65,9 @@ class _NativeControlsProbePageState extends State<NativeControlsProbePage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Native controls probe')),
     body: ListView(
-      padding: const EdgeInsets.all(20),
+      padding:
+          MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0) +
+          const EdgeInsets.all(20),
       children: [
         Wrap(
           spacing: 12,

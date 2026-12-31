@@ -5,6 +5,7 @@ import UIKit
 final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
   private weak var registrar: FlutterPluginRegistrar?
   private var events: FlutterEventSink?
+  private var hingeEvents: FlutterEventSink?
   private var probe: WindowGeometryProbe?
   private var observers: [NSObjectProtocol] = []
   private var lastSnapshot: NSDictionary?
@@ -17,8 +18,33 @@ final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
   func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
     -> FlutterError?
   {
-    stop()
+    lastSnapshot = nil
     self.events = events
+    observeIfNeeded()
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    events = nil
+    if hingeEvents == nil { stop() }
+    return nil
+  }
+
+  fileprivate func listenToHinge(_ sink: FlutterEventSink?) {
+    hingeEvents = sink
+    if let sink {
+      if let current = probe?.lastHinge { sink(current) }
+      observeIfNeeded()
+    } else if events == nil {
+      stop()
+    }
+  }
+
+  private func observeIfNeeded() {
+    guard observers.isEmpty else {
+      attach()
+      return
+    }
     let notifications = [
       UIWindow.didBecomeVisibleNotification,
       UIScene.didActivateNotification,
@@ -31,16 +57,10 @@ final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
     attach()
     // An implicit Flutter engine may have registered before it has a controller.
     DispatchQueue.main.async { [weak self] in self?.attach() }
-    return nil
-  }
-
-  func onCancel(withArguments arguments: Any?) -> FlutterError? {
-    stop()
-    return nil
   }
 
   private func attach() {
-    guard events != nil else { return }
+    guard events != nil || hingeEvents != nil else { return }
     guard let view = registrar?.viewController?.viewIfLoaded else { return }
     if let probe, probe.superview === view {
       probe.scheduleUpdate()
@@ -49,6 +69,10 @@ final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
     probe?.removeFromSuperview()
     let next = WindowGeometryProbe(frame: view.bounds)
     next.onChange = { [weak self] probe in self?.emit(from: probe) }
+    next.onHingeChange = { [weak self] probe in
+      guard let self, self.probe === probe else { return }
+      self.hingeEvents?(probe.lastHinge)
+    }
     probe = next
     view.insertSubview(next, at: 0)
     next.setNeedsUpdateConstraints()
@@ -65,6 +89,7 @@ final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
 
   private func stop() {
     events = nil
+    hingeEvents = nil
     observers.forEach(NotificationCenter.default.removeObserver)
     observers.removeAll()
     probe?.removeFromSuperview()
@@ -75,11 +100,39 @@ final class AdaptiveLiquidGlassWindowGeometry: NSObject, FlutterStreamHandler {
   deinit { stop() }
 }
 
+/// Both channels share the same Flutter view and UIHingeInteraction. Angular
+/// changes never send layout messages unless the discrete posture also changes.
+final class AdaptiveLiquidGlassHingeStream: NSObject, FlutterStreamHandler {
+  private let geometry: AdaptiveLiquidGlassWindowGeometry
+
+  init(_ geometry: AdaptiveLiquidGlassWindowGeometry) {
+    self.geometry = geometry
+    super.init()
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    geometry.listenToHinge(events)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    geometry.listenToHinge(nil)
+    return nil
+  }
+}
+
+// Xcode 27.0 and 27.1 both ship Swift 6.4. Only the latter's UIKit module
+// (9127.0.85) declares the Duo traits, layout guides and hinge interaction.
 private final class WindowGeometryProbe: UIView {
   var onChange: ((WindowGeometryProbe) -> Void)?
+  var onHingeChange: ((WindowGeometryProbe) -> Void)?
+  private(set) var lastHinge: [String: Any]?
   private var updateScheduled = false
   private var hingePosture: String?
   private var cornerGuide: UILayoutGuide?
+  private var topBarGuide: UILayoutGuide?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -92,7 +145,7 @@ private final class WindowGeometryProbe: UIView {
         (view: WindowGeometryProbe, _: UITraitCollection) in view.scheduleUpdate()
       }
     }
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         registerForTraitChanges(UITraitCollection.systemTraitsAffectingVerticalBarEdge) {
           (view: WindowGeometryProbe, _: UITraitCollection) in view.scheduleUpdate()
@@ -100,11 +153,21 @@ private final class WindowGeometryProbe: UIView {
         addInteraction(UIHingeInteraction { [weak self] _, update in
           guard let self else { return }
           let posture: String?
+          let status: String
           switch update.hinge?.status {
-          case .partiallyOpen: posture = "halfOpened"
-          case .fullyOpen: posture = "flat"
-          default: posture = nil
+          case .partiallyOpen: status = "partiallyOpen"; posture = "halfOpened"
+          case .fullyOpen: status = "fullyOpen"; posture = "flat"
+          case .closed: status = "closed"; posture = nil
+          default: status = "unknown"; posture = nil
           }
+          if let hinge = update.hinge {
+            var reading: [String: Any] = ["status": status]
+            if hinge.angle.isFinite { reading["angle"] = Double(hinge.angle) }
+            lastHinge = reading
+          } else {
+            lastHinge = nil
+          }
+          onHingeChange?(self)
           guard hingePosture != posture else { return }
           hingePosture = posture
           scheduleUpdate()
@@ -118,9 +181,17 @@ private final class WindowGeometryProbe: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if #available(iOS 26.0, *), window != nil, traitCollection.userInterfaceIdiom == .pad {
-      observeCornerGuide()
+    guard window != nil else { return }
+    if #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .pad, cornerGuide == nil {
+      cornerGuide = observe(layoutGuide(for: .margins(cornerAdaptation: .horizontal)))
     }
+    #if canImport(UIKit, _version: 9127.0.85)
+      if #available(iOS 27.1, *), traitCollection.userInterfaceIdiom == .phone, topBarGuide == nil {
+        // The explicit extent works with the 27.1 SDK. UIKit places this
+        // control row clear of the status items, even above the content inset.
+        topBarGuide = observe(layoutGuide(for: .bar(onEdge: UIRectEdge.top, extent: 48)))
+      }
+    #endif
     scheduleUpdate()
   }
 
@@ -130,7 +201,7 @@ private final class WindowGeometryProbe: UIView {
   }
 
   override func updateConstraints() {
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         // UIKit tracks these reads in updateConstraints, even when the view size is unchanged.
         _ = reservedRegions(kind: .division, options: .includeInactive)
@@ -173,6 +244,12 @@ private final class WindowGeometryProbe: UIView {
     ]
     snapshot["horizontalSizeClass"] = sizeClassName(traitCollection.horizontalSizeClass)
     snapshot["verticalSizeClass"] = sizeClassName(traitCollection.verticalSizeClass)
+    if let frame = topBarGuide?.layoutFrame, !frame.isEmpty, bounds.contains(frame) {
+      snapshot["topBarFrame"] = [
+        "x": Double(frame.minX), "y": Double(frame.minY),
+        "width": Double(frame.width), "height": Double(frame.height),
+      ]
+    }
     if let frame = cornerGuide?.layoutFrame, !frame.isEmpty {
       snapshot["windowControlMargins"] = [
         "left": Double(max(0, frame.minX - bounds.minX)),
@@ -181,7 +258,7 @@ private final class WindowGeometryProbe: UIView {
         "bottom": Double(max(0, bounds.maxY - frame.maxY)),
       ]
     }
-    #if compiler(>=6.4)
+    #if canImport(UIKit, _version: 9127.0.85)
       if #available(iOS 27.1, *) {
         switch traitCollection.verticalBarEdge {
         case .leading: snapshot["verticalBarEdge"] = "leading"
@@ -204,10 +281,7 @@ private final class WindowGeometryProbe: UIView {
     }
   }
 
-  @available(iOS 26.0, *)
-  private func observeCornerGuide() {
-    guard cornerGuide == nil else { return }
-    let guide = layoutGuide(for: .margins(cornerAdaptation: .horizontal))
+  private func observe(_ guide: UILayoutGuide) -> UILayoutGuide {
     let witness = WindowGeometryGuideProbe()
     witness.onChange = { [weak self] in self?.scheduleUpdate() }
     witness.isOpaque = false
@@ -221,10 +295,10 @@ private final class WindowGeometryProbe: UIView {
       witness.rightAnchor.constraint(equalTo: guide.rightAnchor),
       witness.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
     ])
-    cornerGuide = guide
+    return guide
   }
 
-  #if compiler(>=6.4)
+  #if canImport(UIKit, _version: 9127.0.85)
     @available(iOS 27.1, *)
     private func regionSnapshots(kind: UIView.ReservedRegion.Kind, name: String, posture: String?)
       -> [[String: Any]]

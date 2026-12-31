@@ -659,7 +659,13 @@ final class NativeAccessibilityUITests: XCTestCase {
       trigger.tap()
     }
     XCTAssertTrue(waitUntilHittable(favorite, timeout: 15))
-    let destination = favorite.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    // An element-relative coordinate resolves again when XCTest synthesizes
+    // the drag. The menu is gone by then, so capture its point in the app now.
+    let target = favorite.frame
+    XCTAssertFalse(target.isEmpty || target.isInfinite || target.isNull)
+    let origin = app.frame.origin
+    let destination = app.coordinate(withNormalizedOffset: .zero).withOffset(
+      CGVector(dx: target.midX - origin.x, dy: target.midY - origin.y))
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.75)).tap()
     expectText("Menu cancellations: 1")
     XCTAssertTrue(waitUntilHittable(trigger))
@@ -715,7 +721,10 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectText("Editor selection: quiet")
     expectText("Editor focus: true")
     editor.typeText("Still focused")
-    XCTAssertEqual(editor.value as? String, "Still focused")
+    // Flutter publishes the edited value to accessibility on a later frame.
+    // Do not tap the field again: the menu must have preserved input focus.
+    XCTAssertTrue(waitUntil(editor, "value == 'Still focused'"),
+                  "Expected the focused editor to receive the full text, got \(editor.value ?? "nil")")
   }
 
   func testNativeNavigationGroupsMenusAndBadges() throws {
@@ -775,6 +784,35 @@ final class NativeAccessibilityUITests: XCTestCase {
     XCTAssertGreaterThan(back.frame.midX, edit.frame.midX)
     XCTAssertGreaterThan(edit.frame.midX, display.frame.midX)
     XCTAssertGreaterThan(display.frame.midX, bookmark.frame.midX)
+  }
+
+  func testScrollingNavigationTrayReachesTheLastMenu() throws {
+    openCatalogSearchEntry("Open native navigation probe")
+    let expand = app.buttons["Add actions"]
+    XCTAssertTrue(waitUntilHittable(expand))
+    expand.tap()
+    let duplicate = app.buttons["nav-probe-duplicate"]
+    let bookmark = app.buttons["nav-probe-bookmark"]
+    XCTAssertTrue(waitForStableFrame(duplicate))
+    XCTAssertTrue(duplicate.isHittable)
+    XCTAssertFalse(bookmark.exists && bookmark.isHittable,
+                   "The last item must start outside the phone's tray")
+
+    // Start on another button in this same UIKit view, not in its margins.
+    let start = duplicate.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -120, dy: 0)),
+                withVelocity: .slow, thenHoldForDuration: 0.25)
+    XCTAssertTrue(waitUntilHittable(bookmark))
+    XCTAssertTrue(waitForStableFrame(bookmark))
+    bookmark.tap()
+    let move = app.buttons["Move bookmark"]
+    XCTAssertTrue(waitUntilHittable(move))
+    move.tap()
+    let archive = app.buttons["Archive bookmark"]
+    XCTAssertTrue(waitUntilHittable(archive))
+    archive.tap()
+    expectText("Bookmark: archive")
+    expectText("Edits: 0")
   }
 
   func testPopupsKeepNativeControlsBeneathThemOutOfReach() throws {
@@ -1091,7 +1129,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     add(frames)
   }
 
-  private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+  // A hosted simulator can take more than 10 seconds to answer one hit-point
+  // query. Expiring the outer waiter mid-query gives XCTest a null AX frame.
+  private func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 30) -> Bool {
     let hittable = XCTNSPredicateExpectation(
       predicate: NSPredicate(format: "exists == true AND hittable == true"), object: element)
     return XCTWaiter.wait(for: [hittable], timeout: timeout) == .completed

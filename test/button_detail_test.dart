@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
@@ -63,6 +65,98 @@ void main() {
   const dot = Color(0xff16a34a);
 
   group('fallback', () {
+    void activate(WidgetTester tester, ui.SemanticsAction action) {
+      final node = tester.getSemantics(find.byType(LiquidGlassButton));
+      expect(node.getSemanticsData().hasAction(action), isTrue);
+      tester.binding.performSemanticsAction(
+        ui.SemanticsActionEvent(
+          type: action,
+          nodeId: node.id,
+          viewId: tester.view.viewId,
+        ),
+      );
+    }
+
+    testWidgets(
+      'details preserve tap and long press on a single semantic button',
+      (tester) async {
+        var taps = 0, holds = 0;
+        Future<void> show({
+          bool tap = true,
+          bool hold = true,
+          bool loading = false,
+        }) async {
+          await tester.pumpWidget(
+            host(
+              LiquidGlassButton(
+                label: 'Studio',
+                detail: 'Online',
+                onPressed: tap ? () => taps++ : null,
+                onLongPress: hold ? () => holds++ : null,
+                longPressSemanticLabel: 'Show details',
+                loading: loading,
+              ),
+            ),
+          );
+          await tester.pump();
+          final node = tester.getSemantics(find.byType(LiquidGlassButton));
+          expect(node.label, 'Studio, Online');
+          final data = node.getSemanticsData();
+          expect(data.hasAction(ui.SemanticsAction.tap), tap && !loading);
+          expect(
+            data.hasAction(ui.SemanticsAction.longPress),
+            hold && !loading,
+          );
+        }
+
+        await show();
+        activate(tester, ui.SemanticsAction.tap);
+        await tester.pump();
+        expect([taps, holds], [1, 0]);
+        activate(tester, ui.SemanticsAction.longPress);
+        await tester.pump();
+        expect([taps, holds], [1, 1]);
+        await show(tap: false);
+        activate(tester, ui.SemanticsAction.longPress);
+        await tester.pump();
+        expect([taps, holds], [1, 2]);
+        await show(hold: false);
+        await show(loading: true);
+        await show(tap: false, hold: false);
+        expect([taps, holds], [1, 2]);
+      },
+    );
+
+    testWidgets(
+      'a menu with detail exposes its state and opens from semantics',
+      (tester) async {
+        final selections = <String>[];
+        await tester.pumpWidget(
+          host(
+            LiquidGlassMenuButton<String>(
+              label: 'Model',
+              detail: 'High',
+              items: const [LiquidGlassMenuItem(value: 'low', label: 'Low')],
+              onSelected: selections.add,
+            ),
+          ),
+        );
+        for (final action in [
+          ui.SemanticsAction.tap,
+          ui.SemanticsAction.longPress,
+        ]) {
+          final node = tester.getSemantics(find.byType(LiquidGlassButton));
+          expect(node.label, 'Model, High');
+          activate(tester, action);
+          await tester.pumpAndSettle();
+          expect(find.text('Low'), findsOneWidget);
+          await tester.tap(find.text('Low'));
+          await tester.pumpAndSettle();
+        }
+        expect(selections, ['low', 'low']);
+      },
+    );
+
     testWidgets('detail, icon colour and size, and the menu indicator', (
       tester,
     ) async {

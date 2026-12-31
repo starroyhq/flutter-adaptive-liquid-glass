@@ -157,8 +157,8 @@ jobs:
             xcode: /Applications/Xcode_27.1.app
     name: native-interaction (iOS ${{ matrix.ios }}, ${{ matrix.suite }})
     runs-on: ${{ matrix.runner }}
-    # Leave room for the build and up to two 10-minute boots and 25-minute suites.
-    timeout-minutes: 80
+    # Build plus two attempts: 10 minutes to boot, then 40 for controls or 25 for palette.
+    timeout-minutes: ${{ matrix.suite == 'controls' && 110 || 80 }}
     env:
       GLASS_IOS_MAJOR: ${{ matrix.ios }}
       GLASS_NATIVE_SUITE: ${{ matrix.suite }}

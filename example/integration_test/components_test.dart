@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,57 @@ import 'package:flutter_adaptive_liquid_glass_example/catalog_popups.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets(
+    'material changes preserve a focused field without an external controller',
+    (tester) async {
+      var opaque = false;
+      late StateSetter change;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, update) {
+              change = update;
+              return LiquidGlassTheme(
+                data: LiquidGlassThemeData(reduceTransparency: opaque),
+                child: const Scaffold(
+                  body: Center(child: LiquidGlassSurface(child: TextField())),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      final editor = find.byType(EditableText);
+      await tester.enterText(field, '草稿 👩🏽‍💻');
+      await tester.pumpAndSettle();
+      final state = tester.state<EditableTextState>(editor);
+      final value = state.widget.controller.value;
+      expect(value.text, '草稿 👩🏽‍💻');
+      for (final reduce in [false, true, false]) {
+        change(() => opaque = reduce);
+        await tester.pumpAndSettle();
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          // Exercise the actual Android capability channel without an override.
+          expect(
+            find.byType(BackdropFilter),
+            reduce ? findsNothing : findsOneWidget,
+          );
+        } else if (liquidGlassNativeAvailable) {
+          expect(
+            find.byType(UiKitView),
+            reduce ? findsNothing : findsOneWidget,
+          );
+        }
+        expect(tester.state(editor), same(state));
+        expect(state.widget.controller.value, value);
+        expect(state.widget.focusNode.hasFocus, isTrue);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets(
     'mixed native/fallback sheet preserves editor through nested route',
     (tester) async {

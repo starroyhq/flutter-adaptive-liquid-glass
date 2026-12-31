@@ -171,9 +171,9 @@ class _GlassExampleState extends State<GlassExample> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
-                  20,
+                  insets.left + 20,
                   insets.top + 80 + MediaQuery.textScalerOf(context).scale(14),
-                  20,
+                  insets.right + 20,
                   insets.bottom + 180,
                 ),
                 children: [
@@ -276,8 +276,8 @@ class _GlassExampleState extends State<GlassExample> {
               ),
               Positioned(
                 top: insets.top + 8,
-                left: 20,
-                right: 20,
+                left: insets.left + 20,
+                right: insets.right + 20,
                 child: LiquidGlassSegmentedControl<int>(
                   segments: const [
                     LiquidGlassSegment(value: 0, label: 'Recent'),
@@ -289,8 +289,8 @@ class _GlassExampleState extends State<GlassExample> {
                 ),
               ),
               Positioned(
-                left: 16,
-                right: 16,
+                left: insets.left + 16,
+                right: insets.right + 16,
                 bottom: insets.bottom + 12,
                 child: LiquidGlassSurface(
                   radius: 28,

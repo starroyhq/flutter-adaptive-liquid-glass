@@ -244,7 +244,12 @@ class LiquidGlassButton extends StatelessWidget {
                     fontSize: isSmall ? 15 : null,
                     fontWeight: FontWeight.w600,
                   ),
-                  child: content,
+                  // A combined or custom label replaces the visual labels,
+                  // but the pressable still owns both accessibility actions.
+                  child: ExcludeSemantics(
+                    excluding: detail != null || semanticLabel != null,
+                    child: content,
+                  ),
                 ),
               ),
             ),
@@ -256,7 +261,6 @@ class LiquidGlassButton extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: detail == null ? semanticLabel : _accessibleLabel,
-      excludeSemantics: detail != null,
       child: Opacity(
         opacity: !enabled && !loading ? .48 : 1,
         child: emphasized
@@ -320,6 +324,9 @@ class LiquidGlassSegmentedControl<T> extends StatelessWidget {
             enabled: onChanged != null,
             color: glassColors.accent ?? Theme.of(context).colorScheme.primary,
             onValueChanged: (index) {
+              // A queued UIKit choice can arrive after the route lost focus.
+              // The bridge still reconciles it to the controlled selection.
+              if (!LiquidGlassFeedback.canInteract(context)) return;
               if (index >= 0 && index < segments.length) {
                 onChanged?.call(segments[index].value);
               }

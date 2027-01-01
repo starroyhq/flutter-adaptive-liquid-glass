@@ -65,8 +65,13 @@ void main() {
         of: find.byType(FallbackSelectionTrack),
         matching: find.byType(DecoratedBox),
       );
-      expect(thumbs, findsNWidgets(2));
-      for (final widget in tester.widgetList<DecoratedBox>(thumbs)) {
+      expect(thumbs, findsOneWidget);
+      for (final widget in [
+        tester.widget<DecoratedBox>(thumbs),
+        tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('glass-tab-selection')),
+        ),
+      ]) {
         expect((widget.decoration as BoxDecoration).color, brand.selection);
       }
 
@@ -156,7 +161,10 @@ void main() {
         ).colorScheme;
         expect(
           _textColor(tester, 'Settings'),
-          colors.selectedForeground ?? colors.foreground ?? scheme.onSurface,
+          colors.selectedForeground ??
+              colors.accent ??
+              colors.foreground ??
+              scheme.primary,
         );
         expect(
           _textColor(tester, 'Ordinary'),

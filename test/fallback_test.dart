@@ -66,7 +66,10 @@ void main() {
         await tester.pumpWidget(
           _host(_tabs(const ['Hosts', 'Chats', 'Me']), dark: dark),
         );
-        expect(tester.getSize(find.byType(LiquidGlassSurface)).height, 64);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('glass-tab-group'))).height,
+          62,
+        );
         // Item backgrounds stay transparent; the shared thumb owns selection.
         final materials = tester.widgetList<Material>(
           find.descendant(
@@ -75,71 +78,82 @@ void main() {
           ),
         );
         expect(materials.every((m) => m.color == Colors.transparent), isTrue);
-        expect(tester.widget<Icon>(find.byIcon(Icons.computer)).size, 20);
+        expect(tester.widget<Icon>(find.byIcon(Icons.computer)).size, 30);
+        final selection =
+            tester
+                    .widget<DecoratedBox>(
+                      find.byKey(const ValueKey('glass-tab-selection')),
+                    )
+                    .decoration
+                as BoxDecoration;
+        expect(
+          selection.color,
+          dark ? const Color(0xff393939) : const Color(0xffeaeaea),
+        );
+        expect(selection.border, isNull);
       }
     },
   );
 
-  testWidgets(
-    'fallback dots and counts sit beside the tab icon in LTR and RTL',
-    (tester) async {
-      final selections = <int>[];
-      for (final direction in TextDirection.values) {
-        for (final badge in ['', '99+']) {
-          await tester.pumpWidget(
-            _host(
-              Directionality(
-                textDirection: direction,
-                child: SizedBox(
-                  width: 220,
-                  child: LiquidGlassTabBar(
-                    items: [
-                      LiquidGlassTabItem(
-                        label: 'Home',
-                        icon: Icons.home,
-                        badge: badge,
-                      ),
-                      const LiquidGlassTabItem(
-                        label: 'Chats',
-                        icon: Icons.chat,
-                      ),
-                      const LiquidGlassTabItem(label: 'Me', icon: Icons.person),
-                    ],
-                    selectedIndex: 1,
-                    onSelected: selections.add,
-                  ),
+  testWidgets('dots and counts sit at the top trailing corner in LTR and RTL', (
+    tester,
+  ) async {
+    final selections = <int>[];
+    for (final direction in TextDirection.values) {
+      for (final badge in ['', '99+']) {
+        await tester.pumpWidget(
+          _host(
+            Directionality(
+              textDirection: direction,
+              child: SizedBox(
+                width: 220,
+                child: LiquidGlassTabBar(
+                  items: [
+                    LiquidGlassTabItem(
+                      label: 'Home',
+                      icon: Icons.home,
+                      badge: badge,
+                    ),
+                    const LiquidGlassTabItem(label: 'Chats', icon: Icons.chat),
+                    const LiquidGlassTabItem(label: 'Me', icon: Icons.person),
+                  ],
+                  selectedIndex: 1,
+                  onSelected: selections.add,
                 ),
               ),
             ),
-          );
-          final icon = find.byIcon(Icons.home);
-          final item = tester.getRect(
-            find.ancestor(of: icon, matching: find.byType(FallbackPressable)),
-          );
-          final glyph = tester.getRect(icon);
-          final marker = tester.getRect(
-            find.descendant(
-              of: find.byType(Badge),
-              matching: find.byType(Container),
-            ),
-          );
-          expect(marker.width, greaterThan(0));
-          expect(marker.overlaps(glyph), isFalse);
-          expect(item.contains(marker.topLeft), isTrue);
-          expect(item.contains(marker.bottomRight), isTrue);
-          expect(
-            marker.center.dx > glyph.center.dx,
-            direction == TextDirection.ltr,
-          );
-          await tester.tapAt(marker.center);
-          expect(selections.last, 0);
-        }
+          ),
+        );
+        final icon = find.byIcon(Icons.home);
+        final item = tester.getRect(
+          find.bySemanticsLabel(badge.isEmpty ? 'Home' : 'Home, 99+'),
+        );
+        final glyph = tester.getRect(icon);
+        final marker = tester.getRect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Container &&
+                w.decoration is ShapeDecoration &&
+                (w.decoration! as ShapeDecoration).shape is StadiumBorder,
+          ),
+        );
+        expect(marker.width, greaterThan(0));
+        expect(marker.center.dy, lessThan(glyph.center.dy));
+        expect(marker.contains(glyph.center), isFalse);
+        expect(item.contains(marker.topLeft), isTrue);
+        expect(item.contains(marker.bottomRight), isTrue);
+        expect(
+          marker.center.dx > glyph.center.dx,
+          direction == TextDirection.ltr,
+        );
+        await tester.tapAt(marker.center);
+        expect(selections.last, 0);
       }
-    },
-  );
+    }
+  });
 
   testWidgets(
-    'four language tabs grow for large text and preserve 48 point taps',
+    'four languages keep single-line captions and accessible 48 point taps',
     (tester) async {
       final selections = <int>[];
       for (final labels in [
@@ -154,12 +168,9 @@ void main() {
         expect(tester.takeException(), isNull);
         for (final label in labels) {
           final text = tester.widget<Text>(find.text(label));
-          expect(text.maxLines, isNull);
-          expect(text.overflow, isNull);
-          final target = find.ancestor(
-            of: find.text(label),
-            matching: find.byType(FallbackPressable),
-          );
+          expect(text.maxLines, 1);
+          expect(text.overflow, TextOverflow.ellipsis);
+          final target = find.bySemanticsLabel(label);
           final size = tester.getSize(target);
           expect(size.width, greaterThanOrEqualTo(48));
           expect(size.height, greaterThanOrEqualTo(48));

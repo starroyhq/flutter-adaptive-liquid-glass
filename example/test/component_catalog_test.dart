@@ -11,6 +11,35 @@ import '../integration_test/components_test.dart'
         reveal;
 
 void main() {
+  testWidgets('hiding bottom tab titles keeps every destination accessible', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      const ComponentCatalogApp(initialMode: LiquidGlassMode.fallback),
+    );
+    // Leave the Controls page with its continuously animating spinner.
+    await t.tap(find.bySemanticsLabel('Search'));
+    await t.pumpAndSettle();
+    expect(find.text('Pickers'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Appearance'));
+    await t.pumpAndSettle();
+    final toggle = find.text('Show bottom tab labels');
+    await reveal(t, toggle);
+    await t.tap(toggle);
+    await t.pumpAndSettle();
+    await reveal(t, find.text('Done'));
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(find.text('Pickers'), findsNothing);
+    await t.tap(find.bySemanticsLabel('Pickers'));
+    await t.pumpAndSettle();
+    expect(find.text('Date picker'), findsOneWidget);
+    expect(
+      t.widget<LiquidGlassTabBar>(find.byType(LiquidGlassTabBar)).selectedIndex,
+      1,
+    );
+  });
+
   testWidgets(
     'the catalog can change fallback quality without losing a draft',
     (tester) async {

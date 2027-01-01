@@ -26,7 +26,7 @@ void main() {
     },
   );
   test(
-    'native selected tab keeps SF Symbol sizing even with a Flutter selected icon',
+    'native tabs keep portable alternatives until UIKit checks the name',
     () {
       final item = nativeTabItem(
         label: 'Computer',
@@ -34,14 +34,14 @@ void main() {
         selectedIcon: Icons.computer,
         sfSymbol: 'desktopcomputer',
       );
-      // The symbol draws both states; no bitmap is sent beside it.
       expect(item.symbol, 'desktopcomputer');
-      expect(item.icon, isNull);
-      expect(item.selectedIcon, isNull);
+      expect(item.icon, Icons.computer_outlined);
+      expect(item.selectedIcon, Icons.computer);
       final fallback = nativeTabItem(
         label: 'Computer',
         icon: Icons.computer_outlined,
         selectedIcon: Icons.computer,
+        sfSymbol: '',
       );
       expect(fallback.symbol, isNull);
       expect(fallback.icon, Icons.computer_outlined);

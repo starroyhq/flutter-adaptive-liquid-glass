@@ -29,6 +29,7 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
   ThemeMode _appearance = ThemeMode.system;
   bool _branded = false, _reduceMotion = false, _opaque = false;
   bool _haptics = true, _sound = true;
+  bool _showTabLabels = true;
   int _longPresses = 0;
   int _page = 0, _segment = 0, _presses = 0;
   int _sliderStarts = 0, _sliderEnds = 0;
@@ -118,7 +119,7 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
             ),
           ),
           const Text(
-            'Search and popup content use Flutter. On iOS 26+, UIKit places tabs on the bottom or the side.',
+            'On iOS 26+, UIKit places tabs at the bottom, top or side and presents simple alerts.',
           ),
           const SizedBox(height: 16),
           TextButton(
@@ -208,6 +209,7 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
       ),
     ),
     tabBar: LiquidGlassTabBar(
+      showLabels: _showTabLabels,
       items: const [
         LiquidGlassTabItem(
           label: 'Controls',
@@ -459,6 +461,11 @@ class _ComponentCatalogAppState extends State<ComponentCatalogApp> {
               title: const Text('Custom teal palette'),
               value: _branded,
               onChanged: (value) => change(() => _branded = value),
+            ),
+            SwitchListTile(
+              title: const Text('Show bottom tab labels'),
+              value: _showTabLabels,
+              onChanged: (value) => change(() => _showTabLabels = value),
             ),
             SwitchListTile(
               title: const Text('Reduce motion'),

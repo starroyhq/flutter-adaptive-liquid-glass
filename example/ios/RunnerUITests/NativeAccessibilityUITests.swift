@@ -358,6 +358,71 @@ final class NativeAccessibilityUITests: XCTestCase {
     revealCatalogSearchEntry("Open native controls probe")
   }
 
+  func testIconOnlyTabsKeepTheirNamesAndSelectOnRelease() throws {
+    openCatalogSearchEntry("Open native controls probe")
+    expectText("Tab: 2")
+    let toggle = app.buttons["Five icon tabs"]
+    for _ in 0..<3 {
+      if toggle.exists && toggle.isHittable { break }
+      app.swipeUp()
+    }
+    XCTAssertTrue(waitUntilHittable(toggle))
+    toggle.tap()
+    let names = ["Home", "Search", "Explore", "Notifications", "Messages"]
+    var previous: CGFloat = 0
+    for name in names {
+      let tab = app.buttons[name]
+      XCTAssertTrue(waitUntilHittable(tab))
+      XCTAssertGreaterThan(tab.frame.midX, previous)
+      XCTAssertGreaterThanOrEqual(tab.frame.width, 44)
+      previous = tab.frame.midX
+    }
+    XCTAssertFalse(app.buttons["Find"].exists)
+    expectText("Tab selections: 0")
+    attachScreen("Five icon tabs")
+    for (count, index) in [3, 2, 3, 2, 1].enumerated() {
+      app.buttons[names[index]].press(forDuration: 0.85)
+      expectText("Tab: \(index)")
+      expectText("Tab selections: \(count + 1)")
+    }
+    app.buttons["Restore labeled tabs"].tap()
+    XCTAssertTrue(waitUntilHittable(app.buttons["Find"]))
+    app.buttons["Find"].tap()
+    expectText("Find presses: 1")
+    expectText("Tab: 1")
+    expectText("Tab selections: 5")
+  }
+
+  func testUnanchoredActionSheetReturnsCancelAndDestructiveResults() throws {
+    returnToCatalog()
+    let popups = app.buttons["Popups"]
+    XCTAssertTrue(waitForStableFrame(popups))
+    popups.tap()
+    let trigger = button(labelled: "Action sheet")
+    let remove = app.buttons["Delete preview"]
+    let cancel = app.buttons["Cancel"]
+    let outside = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+    // The source-less sheet is centered and shows its own cancel action.
+    // The second presentation also verifies that outside dismissal released
+    // the native request and the first Flutter route.
+    for choice in ["outside", "delete", "cancel"] {
+      XCTAssertTrue(waitForStableFrame(trigger))
+      trigger.tap()
+      XCTAssertTrue(waitUntilHittable(remove))
+      XCTAssertTrue(waitUntilHittable(cancel))
+      XCTAssertTrue(app.sheets.firstMatch.exists, "Expected a system action sheet")
+      XCTAssertLessThan(abs(remove.frame.midY - app.frame.midY), app.frame.height / 5)
+      if choice == "outside" {
+        attachScreen("Unanchored action sheet")
+        outside.tap()
+      } else {
+        (choice == "delete" ? remove : cancel).tap()
+      }
+      XCTAssertTrue(remove.waitForNonExistence(timeout: 10))
+      expectText(choice == "delete" ? "delete" : "Cancelled")
+    }
+  }
+
   func testCapsuleButtonsUpdateInPlace() throws {
     openCatalogSearchEntry("Open native controls probe")
     expectText("Tab: 2")
@@ -838,8 +903,7 @@ final class NativeAccessibilityUITests: XCTestCase {
     attachHierarchy("Layout probe hierarchy")
 
     // The package's popups leave the page's native glass on screen under
-    // their barrier. VoiceOver must not reach it, and a tap where a control
-    // is only dismisses the popup.
+    // their barrier. VoiceOver and taps must not reach underlying controls.
     func expectUnchanged() {
       expectLabel(containing: "Icon taps: 0")
       expectLabel(containing: "Layout: 0")
@@ -868,15 +932,17 @@ final class NativeAccessibilityUITests: XCTestCase {
     app.buttons["layout-alert"].tap()
     let ok = app.buttons["OK"]
     XCTAssertTrue(ok.waitForExistence(timeout: 10))
+    if #available(iOS 26.0, *) {
+      XCTAssertTrue(app.alerts.firstMatch.exists, "Expected a system alert")
+    }
     expectHidden(beneath)
     Thread.sleep(forTimeInterval: 1)
     attachScreen("r2-popup-3-alert-open")
     centers["Grid"]!.tap()
-    expectText("Popup result: alert dismissed")
-    expectUnchanged()
-    app.buttons["layout-alert"].tap()
-    XCTAssertTrue(ok.waitForExistence(timeout: 10))
+    XCTAssertTrue(ok.exists)
     centers["Saved"]!.tap()
+    XCTAssertTrue(ok.exists)
+    app.buttons["Cancel"].tap()
     expectText("Popup result: alert dismissed")
     expectUnchanged()
     app.buttons["layout-alert"].tap()

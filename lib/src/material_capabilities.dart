@@ -125,3 +125,27 @@ class LiquidGlassMaterialCapabilitiesStore {
     }
   }
 }
+
+/// Only the small, bounded tab and confirmation surfaces opt in to blur
+/// on older iOS. An explicit host policy wins, including a ban on filtering.
+Widget withControlMaterial(
+  BuildContext context,
+  Widget Function(LiquidGlassMaterialCapabilities) build,
+) {
+  final override = LiquidGlassMaterialCapabilitiesScope.maybeOf(context);
+  if (override != null) return build(override);
+  final platform = LiquidGlassMaterialCapabilitiesStore.notifier;
+  if (platform == null) {
+    return build(
+      LiquidGlassMaterialCapabilities(
+        supportsBackdropFilter:
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
+      ),
+    );
+  }
+  unawaited(LiquidGlassMaterialCapabilitiesStore.ensureLoaded());
+  return ValueListenableBuilder(
+    valueListenable: platform,
+    builder: (_, capabilities, _) => build(capabilities),
+  );
+}

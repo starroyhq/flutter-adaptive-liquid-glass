@@ -2,6 +2,43 @@
 import Flutter
 import UIKit
 
+/// An in-memory template for the Flutter bottom bar on pre-glass iOS.
+/// Use symbols available on the current device; an unknown name leaves
+/// the portable icon in place. The Flutter layer owns the animated tint.
+func adaptiveTabSymbol(_ arguments: Any?) -> [String: Any]? {
+  guard let args = arguments as? [String: Any],
+        let name = args["name"] as? String, !name.isEmpty,
+        let scale = args["scale"] as? Double, scale > 0, scale <= 8 else { return nil }
+  let action = args["action"] as? Bool == true
+  let inline = args["inline"] as? Bool == true
+  let preview = args["preview"] as? Bool == true
+  let weight: UIImage.SymbolWeight = args["bold"] as? Bool == true ? .bold : .medium
+  let config = UIImage.SymbolConfiguration(
+    pointSize: preview ? 62 : (inline ? 17 : 23), weight: weight, scale: .medium)
+  let rtl = args["rtl"] as? Bool == true
+  let traits = UITraitCollection(traitsFrom: [
+    UITraitCollection(displayScale: scale),
+    UITraitCollection(layoutDirection: rtl ? .rightToLeft : .leftToRight),
+  ])
+  var result: [String: Any]?
+  traits.performAsCurrent {
+    let fill = action || name.hasSuffix(".fill") ? nil : UIImage(systemName: name + ".fill", withConfiguration: config)
+    guard let symbol = fill ?? UIImage(systemName: name, withConfiguration: config) else { return }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = scale
+    let size = symbol.size
+    let data = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+      if rtl && symbol.flipsForRightToLeftLayoutDirection {
+        context.cgContext.translateBy(x: size.width, y: 0)
+        context.cgContext.scaleBy(x: -1, y: 1)
+      }
+      symbol.withTintColor(.white, renderingMode: .alwaysOriginal).draw(at: .zero)
+    }
+    result = ["png": FlutterStandardTypedData(bytes: data), "width": size.width]
+  }
+  return result
+}
+
 final class AdaptiveLiquidGlassTabBarFactory: NSObject, FlutterPlatformViewFactory {
   private let messenger: FlutterBinaryMessenger
   private let suppression = AdaptiveLiquidGlassSuppression()
@@ -61,6 +98,11 @@ private final class AdaptiveLiquidGlassTabBar: NSObject, FlutterPlatformView {
           message["selection"] = selection
           self.channel.invokeMethod("barAction", arguments: message)
         })
+      if arguments["top"] as? Bool == true {
+        nativeView.onTopBarHeightChanged = { [weak self] height in
+          self?.channel.invokeMethod("topBarHeight", arguments: Double(height))
+        }
+      }
       nativeView.translatesAutoresizingMaskIntoConstraints = false
       container.addSubview(nativeView)
       // The top band stays empty so the glass can extend into it, unclipped,
@@ -123,18 +165,22 @@ private final class AdaptiveLiquidGlassTabBar: NSObject, FlutterPlatformView {
 /// A tab or the trailing action, as sent by Dart.
 private struct AdaptiveTabItem {
   let label: String
+  let showLabel: Bool
   let image: UIImage?
   let selectedImage: UIImage?
   /// `nil` shows no badge, an empty string a dot, other text a text badge.
   let badge: String?
+  let enabled: Bool
 
   init(_ props: [String: Any]) {
     label = props["label"] as? String ?? ""
+    showLabel = props["showLabel"] as? Bool ?? true
     badge = props["badge"] as? String
-    if let symbol = props["symbol"] as? String {
+    enabled = props["enabled"] as? Bool ?? true
+    if let symbol = props["symbol"] as? String, let glyph = UIImage(systemName: symbol) {
       // Symbols take the tab bar's own size and tint.
-      image = UIImage(systemName: symbol)
-      selectedImage = UIImage(systemName: props["selectedSymbol"] as? String ?? symbol)
+      image = glyph
+      selectedImage = glyph
     } else {
       let scale = CGFloat((props["scale"] as? NSNumber)?.doubleValue ?? 1)
       let bitmap = Self.bitmap(props["png"], scale: scale)
@@ -211,6 +257,10 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   /// Identifiers of the selectable tabs in order, without the action.
   private var tabIdentifiers: [String] = []
   private var actionTabIdentifier: String?
+  private var controllerTop: NSLayoutConstraint?
+  var onTopBarHeightChanged: ((CGFloat) -> Void)?
+  private var lastTopHeight: CGFloat?
+  private var viewerSelection: String?
   /// The `UITab` API calls the delegate for programmatic selection as well;
   /// a selection made for Flutter must not be reported back as a tap.
   private var isApplyingProgrammaticSelection = false
@@ -233,6 +283,7 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     applyLayoutDirection()
     registerForTraitChanges(Self.refreshingTraits) { (view: AdaptiveTabBarControllerView, _: UITraitCollection) in
       view.refreshTabBarVisuals()
+      view.setNeedsLayout()
     }
   }
 
@@ -347,10 +398,16 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   /// draws as the separate round button.
   private func makeTabs() -> [UITab] {
     var tabs: [UITab] = configuration.tabs.enumerated().map { index, item in
-      let tab = UITab(title: item.label, image: item.image,
+      // An empty title gives the system its icon-only layout, including in
+      // compact height. Otherwise VoiceOver may read the SF Symbol name.
+      let tab = UITab(title: item.showLabel ? item.label : "", image: item.image,
                       identifier: "\(Self.tabIdentifierPrefix)\(index)") { [weak self] _ in
         self?.makeTabContentController() ?? UIViewController()
       }
+      // Flutter controls the order. An iPad customization sheet would be
+      // confined to this platform view and could invalidate those indices.
+      tab.preferredPlacement = .fixed
+      if !item.showLabel { tab.accessibilityLabel = item.label }
       if #available(iOS 26.1, *) {
         // `UITab.selectedImage` is absent from SDKs before 26.1; key-value
         // coding keeps this compiling with them.
@@ -367,6 +424,8 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
         self?.makeTabContentController() ?? UIViewController()
       }
       search.automaticallyActivatesSearch = false
+      search.preferredPlacement = .pinned
+      search.isEnabled = action.enabled
       search.title = action.label
       if let image = action.image { search.image = image }
       if #available(iOS 26.1, *), let selectedImage = action.selectedImage {
@@ -495,24 +554,52 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
     guard let controllerView = tabBarController.view else { return }
     addSubview(controllerView)
     if configuration.verticalOnLeft != nil {
-      clipsToBounds = true
+      // The lens and its shadow can extend past the side safe area while
+      // held. The container still limits hit testing to that same inset.
       return
     }
     controllerView.translatesAutoresizingMaskIntoConstraints = false
+    let top = controllerView.topAnchor.constraint(equalTo: topAnchor)
+    controllerTop = top
     NSLayoutConstraint.activate([
       controllerView.leadingAnchor.constraint(equalTo: leadingAnchor),
       controllerView.trailingAnchor.constraint(equalTo: trailingAnchor),
-      controllerView.topAnchor.constraint(equalTo: topAnchor),
+      top,
       controllerView.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    guard let left = configuration.verticalOnLeft else { return }
+    guard let left = configuration.verticalOnLeft else {
+      // On iOS 26 the system Large Content Viewer needs the controller's
+      // content area. Keep the bar bottom-aligned and the platform view's
+      // hit area unchanged while giving the preview room above the tabs.
+      // On regular-width iPad the system puts its tabs at the *top* of the
+      // controller. Moving it upward would take them out of the hit region.
+      let topBar = traitCollection.userInterfaceIdiom == .pad &&
+        traitCollection.horizontalSizeClass == .regular
+      let expanded = !topBar && traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      let hostHeight = tabBarController.parent?.viewIfLoaded?.bounds.height
+      controllerTop?.constant = expanded ? min(0, bounds.height - (hostHeight ?? bounds.height)) : 0
+      if topBar, onTopBarHeightChanged != nil {
+        // Descendants finish laying out after this container. The guide
+        // includes the status inset, already accounted for by the scaffold.
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.window != nil else { return }
+          let tabs = self.tabBarController
+          let height = tabs.contentLayoutGuide.layoutFrame.minY - tabs.view.safeAreaInsets.top
+          if height > 0, height != self.lastTopHeight {
+            self.lastTopHeight = height
+            self.onTopBarHeightChanged?(height)
+          }
+        }
+      }
+      return
+    }
     // A controller only as wide as the side inset compresses the tab capsule
     // and moves its center away from the status bar. Let UIKit lay out at
-    // the host's width, with only the reserved strip visible and interactive.
+    // the host's width. Only the reserved strip is interactive.
     let host = tabBarController.parent?.viewIfLoaded ?? window
     let width = max(bounds.width, host?.bounds.width ?? 0)
     tabBarController.view.frame = CGRect(
@@ -575,7 +662,7 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
   func tabBarController(_ tabBarController: UITabBarController,
                         shouldSelectTab tab: UITab) -> Bool {
     if tab.identifier == actionTabIdentifier {
-      onActionPressed()
+      if tab.isEnabled { onActionPressed() }
       return false
     }
     return true
@@ -585,6 +672,13 @@ private final class AdaptiveTabBarControllerView: UIView, UITabBarControllerDele
                         didSelectTab selectedTab: UITab, previousTab: UITab?) {
     guard !isApplyingProgrammaticSelection,
           let index = tabIdentifiers.firstIndex(of: selectedTab.identifier) else { return }
+    // Releasing a Large Content Viewer can deliver both its activation and
+    // the underlying tab's activation in the same main-loop turn.
+    if traitCollection.preferredContentSizeCategory.isAccessibilityCategory {
+      if viewerSelection == selectedTab.identifier { return }
+      viewerSelection = selectedTab.identifier
+      DispatchQueue.main.async { [weak self] in self?.viewerSelection = nil }
+    }
     applySelectedTintColor()
     onTabSelected(index)
   }

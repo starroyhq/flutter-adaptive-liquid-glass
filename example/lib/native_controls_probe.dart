@@ -48,6 +48,8 @@ class NativeControlsProbePage extends StatefulWidget {
 class _NativeControlsProbePageState extends State<NativeControlsProbePage> {
   int _iconPresses = 0, _segment = 0, _tab = 2, _finds = 0, _sends = 0;
   bool _deleteEnabled = false, _moveUpEnabled = true;
+  bool _iconsOnly = false;
+  int _tabSelections = 0;
   String _access = 'public';
 
   /// Counted without a rebuild, so the refused segment is not reset by one.
@@ -181,31 +183,73 @@ class _NativeControlsProbePageState extends State<NativeControlsProbePage> {
           valueListenable: _lockedAttempts,
           builder: (context, attempts, _) => Text('Locked attempts: $attempts'),
         ),
+        TextButton(
+          onPressed: () => setState(() {
+            _iconsOnly = !_iconsOnly;
+            if (!_iconsOnly && _tab > 2) _tab = 2;
+          }),
+          child: Text(_iconsOnly ? 'Restore labeled tabs' : 'Five icon tabs'),
+        ),
+        Text('Tab selections: $_tabSelections'),
       ],
     ),
     bottomNavigationBar: LiquidGlassTabBar(
-      items: const [
-        LiquidGlassTabItem(label: 'Alpha', icon: Icons.home, sfSymbol: 'house'),
-        LiquidGlassTabItem(
-          label: 'Beta',
-          icon: Icons.star_border,
-          sfSymbol: 'star',
-          badge: '',
-        ),
-        // No SF Symbol: both states are drawn from Material glyphs.
-        LiquidGlassTabItem(
-          label: 'Gamma',
-          icon: Icons.settings,
-          selectedIcon: Icons.settings_suggest,
-        ),
-      ],
+      showLabels: !_iconsOnly,
+      items: _iconsOnly
+          ? const [
+              LiquidGlassTabItem(
+                label: 'Home',
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home,
+              ),
+              LiquidGlassTabItem(label: 'Search', icon: Icons.search),
+              LiquidGlassTabItem(
+                label: 'Explore',
+                icon: Icons.explore_outlined,
+                selectedIcon: Icons.explore,
+              ),
+              LiquidGlassTabItem(
+                label: 'Notifications',
+                icon: Icons.notifications_none,
+                selectedIcon: Icons.notifications,
+              ),
+              LiquidGlassTabItem(
+                label: 'Messages',
+                icon: Icons.chat_bubble_outline,
+                selectedIcon: Icons.chat_bubble,
+              ),
+            ]
+          : const [
+              LiquidGlassTabItem(
+                label: 'Alpha',
+                icon: Icons.home,
+                sfSymbol: 'house',
+              ),
+              LiquidGlassTabItem(
+                label: 'Beta',
+                icon: Icons.star_border,
+                sfSymbol: 'star',
+                badge: '',
+              ),
+              // No SF Symbol: both states are drawn from Material glyphs.
+              LiquidGlassTabItem(
+                label: 'Gamma',
+                icon: Icons.settings,
+                selectedIcon: Icons.settings_suggest,
+              ),
+            ],
       selectedIndex: _tab,
-      onSelected: (value) => setState(() => _tab = value),
-      trailingAction: LiquidGlassAction(
-        id: 'probe-find',
-        label: 'Find',
-        onPressed: () => setState(() => _finds++),
-      ),
+      onSelected: (value) => setState(() {
+        _tab = value;
+        _tabSelections++;
+      }),
+      trailingAction: _iconsOnly
+          ? null
+          : LiquidGlassAction(
+              id: 'probe-find',
+              label: 'Find',
+              onPressed: () => setState(() => _finds++),
+            ),
     ),
   );
 }

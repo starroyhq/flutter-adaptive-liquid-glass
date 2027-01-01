@@ -26,10 +26,10 @@ removes package-managed movement independently of material selection.
 The native tab bar is an explicit exception to mode selection: iOS 26+ keeps
 the system tab bar, including when the theme requests fallback or opaque
 surfaces. Opaque mode or reduced transparency adds a solid backdrop. UIKit
-lays out vertical tabs at the full window size, exposing only the reserved
-side inset. Regular shared capsules and segments can switch to Flutter
-for large text. Native navigation trays use 44 points on ordinary iPhones
-and 48 points in the Duo top bar guide.
+lays out vertical tabs at the full window size. Their glass can expand outside
+the reserved inset; only the inset accepts touches. Regular shared capsules
+and segments can switch to Flutter for large text. Native navigation trays use
+44 points on ordinary iPhones and 48 points in the Duo top bar guide.
 
 ## The 22 capabilities
 
@@ -46,7 +46,7 @@ appearance and accessibility preferences. Example locations below refer to
 | 3 | Icon button: `LiquidGlassButton.icon` | UIKit glass or prominent glass button with a semibold symbol or trimmed glyph bitmap; a glyph with `matchTextDirection` is mirrored right to left, and a semantic SF Symbol such as `arrow.backward` takes its right-to-left form | Same button interaction with required `semanticLabel` and fallback `IconData` | Controls → Surface and buttons → Add; `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_LAYOUT_PROBE` pages | [native_capsule_test.dart](../test/native_capsule_test.dart), [native_sizing_test.dart](../test/native_sizing_test.dart) |
 | 4 | Shared action capsule: `LiquidGlassButtonGroup` | One package UIKit glass capsule containing plain buttons, ordered in the Flutter text direction; an action's enabled state updates in place | One shared material, 48-point regular or 44-point bar targets, stable action IDs and per-action enabled state | Controls → Grouped toolbar | [button_group_test.dart](../test/button_group_test.dart) |
 | 5 | Navigation bar: `LiquidGlassNavigationBar` | Hybrid: Flutter positions the fixed-scale iOS heading and UIKit trays using system margins or the Duo top bar guide; overflowing menu trays allow horizontal drags | Per-side scrolling, bitmap icons, menus, badges, long presses and optional subtitle; covered trays fit the original bounds | Catalog page header; Search → Native navigation probe → Add actions | [native_navigation_test.dart](../test/native_navigation_test.dart), [navigation_subtitle_test.dart](../test/navigation_subtitle_test.dart), [navigation_actions_test.dart](../test/navigation_actions_test.dart) |
-| 6 | Tab bar: `LiquidGlassTabBar` | Package `UITabBarController` bridge built with `UITab`, retained on iOS 26+; text and dot badges update in place; `trailingAction` is a `UISearchTab`, the prominent tab on iOS 27; a tab with only an `IconData` is a template bitmap at the bar's icon size; the controller is a child of the view controller that shows the bar; tabs follow the Flutter text direction, the first at the right in right to left | Shared moving selection capsule; 2–5 controlled items, optional badges, selected icons and labels; optional `trailingAction`, a separate round button (the native search-style item on iOS 26) | Catalog bottom tabs; `GLASS_NEW_CONTROLS`, `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_RTL_PROBE` pages | [native_tab_bar_test.dart](../test/native_tab_bar_test.dart), [fallback_selection_test.dart](../test/fallback_selection_test.dart), [tab_bar_search_test.dart](../test/tab_bar_search_test.dart), [flutter_adaptive_liquid_glass_test.dart](../test/flutter_adaptive_liquid_glass_test.dart) |
+| 6 | Tab bar: `LiquidGlassTabBar` | Child `UITabBarController` with fixed `UITab` order, live badges and selection, `UISearchTab` for `trailingAction` where it fits, and Flutter icons for missing SF Symbols. `showLabels: false` hides horizontal titles and keeps accessibility names. | 2–5 controlled items; optional independent command. Flutter bar sizes to its items, tracks drag selection in both directions and shows a large content preview at accessibility sizes. Compact bars put the fifth item and command under More. | Catalog tabs; Appearance → Show bottom tab labels; native controls probe → Five icon tabs | [native_tab_bar_test.dart](../test/native_tab_bar_test.dart), [bottom_tab_bar_test.dart](../test/bottom_tab_bar_test.dart), [tab_bar_search_test.dart](../test/tab_bar_search_test.dart) |
 | 7 | Segmented control: `LiquidGlassSegmentedControl<T>` | Package `UISegmentedControl` bridge, as wide as the control; a choice the parent does not adopt is reverted on the next frame; segments follow the Flutter text direction | Shared moving selection capsule; unique typed values, controlled selection, nullable callback disables | Controls → Segmented control; `GLASS_NATIVE_CONTROLS_PROBE` and `GLASS_NATIVE_RTL_PROBE` pages | [native_segmented_control_test.dart](../test/native_segmented_control_test.dart), [native_sizing_test.dart](../test/native_sizing_test.dart), [fallback_selection_test.dart](../test/fallback_selection_test.dart), [color_theme_test.dart](../test/color_theme_test.dart) |
 | 8 | Activity indicator: `LiquidGlassActivityIndicator` | Package `UIActivityIndicatorView` bridge with atomic configuration and retained instances | Package-painted indicator; medium/large size, stopped visibility and semantic label; reduced motion uses a static indicator | Controls → Activity and progress | [status_toolbar_test.dart](../test/status_toolbar_test.dart), [native_status_test.dart](../test/native_status_test.dart) |
 | 9 | Progress view: `LiquidGlassProgressView` | Package `UIProgressView` bridge with atomic configuration and retained instances | Determinate Flutter progress from 0 to 1; configurable height, active/track colors and semantic value; no extra glass layer | Controls → Activity and progress | [status_toolbar_test.dart](../test/status_toolbar_test.dart), [native_status_test.dart](../test/native_status_test.dart) |
@@ -58,8 +58,8 @@ appearance and accessibility preferences. Example locations below refer to
 | 15 | Search field: `LiquidGlassSearchField` | Hybrid: Flutter `TextField` in an adaptive glass surface | Same editor, clear/cancel actions, external or internally owned controller/focus; change and submit callbacks | Search → Search field | [search_test.dart](../test/search_test.dart) |
 | 16 | Search scaffold: `LiquidGlassSearchScaffold` | Flutter layout, adaptive search field and native tab bar | Caller-owned body, results, selected tab and search-active state; retains body state while results are displayed; hides tabs while keyboard is visible; `searchPlacement: tabBar` starts search from a button after the tabs and docks the field at the bottom with a close button | Search → Open search scaffold | [search_test.dart](../test/search_test.dart), [tab_bar_search_test.dart](../test/tab_bar_search_test.dart) |
 | 17 | Toolbar: `LiquidGlassToolbar` | Flutter layout of package-native shared capsules | Explicit groups of `LiquidGlassAction`; separate groups retain spacing and scroll horizontally when constrained | Controls → Grouped toolbar | [status_toolbar_test.dart](../test/status_toolbar_test.dart) |
-| 18 | Alert / action sheet: `showLiquidGlassAlert<T>` | Hybrid: Flutter `PopupRoute`, content and actions over adaptive native glass | Same typed-result route; alert/action-sheet styles, disabled/destructive/cancel actions and optional barrier dismissal; scrim 20% black in light, 48% in dark, or `barrierColor` | Popups → Alert / Action sheet | [presentation_test.dart](../test/presentation_test.dart), [barrier_test.dart](../test/barrier_test.dart) |
-| 19 | Menu: `LiquidGlassMenuButton<T>` with `LiquidGlassMenuItem<T>` | Default button opens a UIKit menu with system submenus and press-drag selection, using SF Symbols or bitmaps | Custom and single-gesture triggers open the Flutter popover; both paths share unique item values, nested data, selected/disabled/destructive states and selection/cancellation callbacks | Popups → First / Second / Third menu | [menu_test.dart](../test/menu_test.dart) |
+| 18 | Alert / action sheet: `showLiquidGlassAlert<T>` | Flutter `PopupRoute` with `UIAlertController` for supported text and actions. Custom widgets, icons, explicit scrims or pane placement use a Flutter panel. | Centered panel, independent round-ended actions, measured row or stack, `preferredIndex`, cancel returns `null`. Outside taps dismiss action sheets and all-disabled alerts by default. `barrierDismissible` overrides this. | Popups → Alert / Action sheet | [confirmation_test.dart](../test/confirmation_test.dart), [popup_coverage_test.dart](../test/popup_coverage_test.dart), [presentation_test.dart](../test/presentation_test.dart), [barrier_test.dart](../test/barrier_test.dart) |
+| 19 | Menu: `LiquidGlassMenuButton<T>` with `LiquidGlassMenuItem<T>` | The default button and `triggerChild` use a UIKit menu with submenus and press-drag selection in the default gesture mode. See [selection timing](../README.md#known-limitations). | A custom `builder` or explicit single gesture uses the Flutter popover. Both paths share unique item values, nested data, selected/disabled/destructive states and selection/cancellation callbacks. | Popups → First / Second / Third menu | [menu_test.dart](../test/menu_test.dart) |
 | 20 | Sheet: `showLiquidGlassSheet<T>` | Hybrid: Flutter content and route over adaptive native glass | Medium/large detents, drag handle, optional drag/dismiss, safe-area and keyboard constraints; builder receives primary scroll controller scope; opt-in `fitContent` sizes the sheet to its content up to the large detent, the handle pulling it down to dismiss; scrim as for alerts | Popups → Mixed sheet / Nest sheet / Fit sheet | [presentation_test.dart](../test/presentation_test.dart), [barrier_test.dart](../test/barrier_test.dart) |
 | 21 | Popover: `showLiquidGlassPopover<T>` | Hybrid: anchored Flutter route and content over adaptive native glass | Follows anchor during layout changes, flips/clamps to available space, dismisses when anchor disappears; typed result and optional barrier dismissal | Popups → Popover / Nest popover | [presentation_test.dart](../test/presentation_test.dart) |
 | 22 | Scroll edge effect: `LiquidGlassScrollEdgeEffect` | Flutter-drawn in every mode: iOS 26 applies its scroll edge effect to `UIScrollView` only, never to Flutter scrollables | `soft` fades into the page colour, `hard` uses an opaque band with a hairline; per-edge extent; shows only while content is beneath the edge; reduced transparency and high contrast use `hard`; pointers pass through | `GLASS_NEW_CONTROLS` page | [scroll_edge_test.dart](../test/scroll_edge_test.dart) |
@@ -69,12 +69,24 @@ appearance and accessibility preferences. Example locations below refer to
 `LiquidGlassAdaptiveTabScaffold` composes a controlled tab bar and an optional
 navigation bar. On iPhone Duo the same system `UITabBarController` presentation
 handles both axes, with `UINavigationController` providing separate leading
-and trailing icon groups. An independent search action follows the tabs.
-The body consumes the side inset once. See
+and trailing icon groups. Holding a vertical destination expands the group
+and reveals its labels, even with horizontal labels disabled. The body
+consumes the side inset once. In regular-width iPad windows the scaffold
+places the system tabs and eligible icons at the top, above any explicit
+heading. Compact iPad windows use the bottom bar and leave space for window
+controls. See
 [the Duo fixture](../example/lib/duo_example.dart),
 [native tab tests](../test/native_tab_bar_test.dart),
 [pane tests](../test/duo_layout_test.dart) and
 [system-input tests](../example/ios/RunnerUITests/NativeDuoUITests.swift).
+
+Put search in `items` for a destination and in `trailingAction` for a
+command. `LiquidGlassSearchScaffold.showTabLabels` controls horizontal
+captions. With five destinations and a command, UIKit can display six
+controls in a regular-width, regular-height window or on a regular-height
+vertical bar. Other layouts use four destinations and a titled More tab.
+The two overflow choices live on a Flutter route; the bar stays native on
+iOS 26+. The application owns the order.
 
 `LiquidGlassActionBar` lays out its last action as a prominent
 `LiquidGlassButton` (capability 2) and the earlier ones as one
@@ -135,8 +147,11 @@ the 22 UI capabilities:
   accessibility composition while retaining their Flutter state. Coverage
   remains until the outgoing transition completes, including nested popup
   routes; route replacement, removal and observer disposal balance ownership.
-- Alert, sheet, popover and Flutter menu content stays in Flutter. Native
-  menu triggers use `UIMenu` on supported iOS versions. The package's own
+- UIKit owns the content, dimming and transitions of a system confirmation.
+  If presentation is refused, Flutter restores the barrier and isolates
+  underlying platform views. Sheets, popovers, custom confirmations and
+  Flutter menus keep their content in Flutter. Native menu triggers use
+  `UIMenu` on supported iOS versions. The package's own
   native-backed popup routes can keep the page's glass under their barrier;
   see the [overlay rules](../README.md#native-rendering-and-overlays).
 
@@ -157,6 +172,13 @@ Apple's [Materials guidance](https://developer.apple.com/design/human-interface-
 distinguishes the floating control/navigation layer from reading content. This
 package uses bounded glass surfaces and avoids adding a glass layer behind
 every status indicator or content region.
+
+Apple's [Tab bars guidance](https://developer.apple.com/design/human-interface-guidelines/tab-bars)
+recommends names. The [Duo bar behavior guide](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo)
+describes the two axes. The [iOS 26 action sheet demonstration](https://developer.apple.com/videos/play/wwdc2025/284/?time=886)
+shows how the presence of a UIKit source view affects placement and cancel.
+`anchorPoint` selects a Flutter pane only. See the
+[presentation contract](../README.md#alerts-and-action-sheets).
 
 Apple's [Pickers guidance](https://developer.apple.com/design/human-interface-guidelines/pickers)
 informs the date/time modes and choice of compact, inline and wheel

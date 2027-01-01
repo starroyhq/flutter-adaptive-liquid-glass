@@ -40,7 +40,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(_thumbRect(tester), first);
       expect(callbacks, [2]);
-      expect(find.byType(FallbackSelectionTrack), findsOneWidget);
+      expect(
+        tabs ? _tabIndicator : find.byType(FallbackSelectionTrack),
+        findsOneWidget,
+      );
       expect(find.byType(BackdropFilter), findsNothing);
     });
 
@@ -122,7 +125,9 @@ void main() {
         final first = _thumbRect(tester);
         final control = find.ancestor(
           of: find.text('Account'),
-          matching: find.byType(FallbackPressable),
+          matching: find.byType(
+            tabs ? FocusableActionDetector : FallbackPressable,
+          ),
         );
         final controlState = tester.state(control);
         await tester.pumpWidget(host(2));
@@ -187,7 +192,16 @@ void main() {
             closeTo(_target(tester, 'Account').center.dx, .1),
           );
           final text = tester.widget<Text>(find.text('Account'));
-          expect(text.style!.color, dark ? Colors.white : Colors.black);
+          expect(
+            text.style!.color,
+            tabs
+                ? Theme.of(
+                    tester.element(find.text('Account')),
+                  ).colorScheme.primary
+                : dark
+                ? Colors.white
+                : Colors.black,
+          );
         }
       } finally {
         semantics.dispose();
@@ -269,15 +283,25 @@ void main() {
 
 const _labels = ['Computers', 'Sessions', 'Account'];
 
-Rect _thumbRect(WidgetTester tester) => tester.getRect(
-  find.descendant(
-    of: find.byType(FallbackSelectionTrack),
-    matching: find.byType(FractionallySizedBox),
-  ),
-);
+final _tabIndicator = find.byKey(const ValueKey('glass-tab-selection'));
+
+Rect _thumbRect(WidgetTester tester) {
+  if (_tabIndicator.evaluate().isNotEmpty) return tester.getRect(_tabIndicator);
+  return tester.getRect(
+    find.descendant(
+      of: find.byType(FallbackSelectionTrack),
+      matching: find.byType(FractionallySizedBox),
+    ),
+  );
+}
 
 Rect _target(WidgetTester tester, String label) => tester.getRect(
-  find.ancestor(of: find.text(label), matching: find.byType(FallbackPressable)),
+  _tabIndicator.evaluate().isNotEmpty
+      ? find.bySemanticsLabel(label)
+      : find.ancestor(
+          of: find.text(label),
+          matching: find.byType(FallbackPressable),
+        ),
 );
 
 Widget _host({

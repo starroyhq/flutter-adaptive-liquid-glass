@@ -2,9 +2,9 @@
 
 Standalone iOS/Android showcase for `flutter_adaptive_liquid_glass`. Its dependency
 uses `path: ../`, resolving to the surrounding package checkout. This example
-demonstrates the **0.12.0** component catalog. After release, applications can
-use the hosted `flutter_adaptive_liquid_glass: ^0.12.0` dependency. The example
-keeps its local path so it tests the same source checkout. See the
+includes unreleased changes to tab labels, iPad layout and alerts. Rebuild the
+iOS app when updating the plugin. Published 0.12.0 has the earlier controls.
+See the
 [upgrade notes](../doc/release-0.12.0.md) and
 [window geometry guide](../README.md#window-geometry).
 
@@ -50,6 +50,13 @@ the vertical bar on iPhone Duo. Older iOS and Android use Flutter tabs.
 The catalog includes localization delegates for English, simplified/traditional
 Chinese, Japanese and Arabic; explanatory sample text remains English.
 
+Turn off **Appearance → Show bottom tab labels**. Check that Search remains
+the fourth destination and the accessibility names still match. Hold an icon
+and slide to a neighbor. The page should change once on release. An icon-only
+iPhone bottom tab stays icon-only; at accessibility text sizes, check the
+larger icon in the center. On a regular-width iPad the adaptive catalog puts
+tabs at the top. Resize to a compact window and verify bottom placement.
+
 The [component coverage matrix](../doc/component-coverage.md) maps all 22
 capabilities to implementations and regression sources. Actual execution results
 belong in the [component validation record](../doc/component-validation.md) and
@@ -67,6 +74,9 @@ The checks below are acceptance steps, not a claim that every check has passed.
 3. Open each of the three menus, visit nested items, use Back rapidly, select a
    leaf or dismiss. Only the initiating menu should receive a result. Check its
    disabled item, then try alert/action-sheet confirmation, deletion and cancel.
+   Both presentations should be centered. An outside tap leaves **Alert**
+   open and dismisses **Action sheet** with `Cancelled`. Reopen it and select
+   **Delete preview**. The result should be `delete`.
 4. Open **Mixed sheet**, type Chinese/Japanese and emoji into the Flutter field,
    change values, then open **Nest sheet** and the nested popover. Close layers
    individually. Text, selection and focus must belong to the visible layer;
@@ -162,6 +172,9 @@ in `leading`, the **Appearance** menu in `actions`, and **Search** in the tab
 bar's `trailingAction`. On the cover, check their order: History, Appearance,
 four tabs, then Search. The buttons should line up with the clock and status
 icon. Open Search and cancel it. The selected tab should stay the same.
+Hold a destination on the cover or in inner landscape. The system side bar
+should expand and show titles beneath the icons until you release. Holding
+the independent search button is a separate interaction.
 
 Tap **History**, select **Profile**, enter a draft and dismiss the keyboard.
 Open the device in landscape and check that Profile is still selected.

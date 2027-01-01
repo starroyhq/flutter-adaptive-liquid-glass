@@ -211,9 +211,8 @@ class NativeCoverFallback extends StatelessWidget {
               shown: covered,
               builder: (context) => IgnorePointer(
                 child: ExcludeSemantics(
-                  // The Flutter rendering keeps the native width but its own
-                  // height, which can exceed the native box (the fallback tab
-                  // bar is taller than the native one).
+                  // The Flutter rendering keeps the native width and uses
+                  // its own height, including any bottom safe-area inset.
                   child: OverflowBox(
                     minHeight: 0,
                     maxHeight: MediaQuery.sizeOf(context).height,

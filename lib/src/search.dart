@@ -217,6 +217,7 @@ class LiquidGlassSearchScaffold extends StatefulWidget {
     this.appBar,
     this.searchPlacement = LiquidGlassSearchPlacement.top,
     this.searchLabel,
+    this.showTabLabels = true,
   }) : assert(tabs.length >= 2 && tabs.length <= 5),
        assert(selectedIndex >= 0 && selectedIndex < tabs.length);
 
@@ -234,6 +235,10 @@ class LiquidGlassSearchScaffold extends StatefulWidget {
   final Widget? searchResults;
   final PreferredSizeWidget? appBar;
   final LiquidGlassSearchPlacement searchPlacement;
+
+  /// Whether the bottom bar displays the names of its destinations.
+  /// See [LiquidGlassTabBar.showLabels].
+  final bool showTabLabels;
 
   /// Accessibility label of the search button with
   /// [LiquidGlassSearchPlacement.tabBar]; defaults to [searchHint], then to
@@ -354,6 +359,7 @@ class _LiquidGlassSearchScaffoldState extends State<LiquidGlassSearchScaffold> {
           ? null
           : LiquidGlassTabBar(
               items: widget.tabs,
+              showLabels: widget.showTabLabels,
               selectedIndex: widget.selectedIndex,
               onSelected: widget.onTabChanged,
               trailingAction: LiquidGlassAction(
@@ -385,6 +391,7 @@ class _LiquidGlassSearchScaffoldState extends State<LiquidGlassSearchScaffold> {
         ? null
         : LiquidGlassTabBar(
             items: widget.tabs,
+            showLabels: widget.showTabLabels,
             selectedIndex: widget.selectedIndex,
             onSelected: widget.onTabChanged,
           ),

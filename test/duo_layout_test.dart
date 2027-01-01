@@ -227,11 +227,12 @@ void main() {
       final result = showLiquidGlassAlert<String>(
         context: context,
         anchorPoint: const Offset(700, 80),
+        barrierDismissible: true,
         actions: const [LiquidGlassAlertAction(label: 'Save', value: 'save')],
       );
       await tester.pumpAndSettle();
       expect(
-        tester.getRect(find.byType(LiquidGlassSurface)).left,
+        tester.getRect(find.byType(ClipRSuperellipse)).left,
         greaterThanOrEqualTo(_division.right),
       );
       await tester.tapAt(const Offset(50, 170));

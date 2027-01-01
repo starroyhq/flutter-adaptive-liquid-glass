@@ -142,7 +142,8 @@ void main() {
       expect(content.bottom, window.bottom - padding.bottom);
       final pending = showLiquidGlassAlert<void>(
         context: tester.element(find.byKey(body)),
-        title: const Text('Saved notes'),
+        // Keep the title in the Flutter tree to inspect the popup geometry.
+        title: const Text('Saved notes', key: ValueKey('geometry-title')),
         actions: const [LiquidGlassAlertAction(label: 'OK', value: null)],
       );
       await tester.pumpAndSettle();

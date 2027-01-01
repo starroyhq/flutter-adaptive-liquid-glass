@@ -7,6 +7,7 @@ import UIKit
 public final class FlutterAdaptiveLiquidGlassPlugin: NSObject, FlutterPlugin {
   private let registrar: FlutterPluginRegistrar
   private let menu = AdaptiveLiquidGlassMenuPresenter()
+  private let confirmation = AdaptiveConfirmationPresenter()
   private var appearance: UIUserInterfaceStyle = .unspecified
   private var activationObserver: NSObjectProtocol?
 
@@ -30,7 +31,8 @@ public final class FlutterAdaptiveLiquidGlassPlugin: NSObject, FlutterPlugin {
     // One instance answers these channels; `handle` dispatches by method name.
     let plugin = FlutterAdaptiveLiquidGlassPlugin(registrar: registrar)
     for name in ["flutter_adaptive_liquid_glass/appearance", "flutter_adaptive_liquid_glass/lifecycle",
-                 "flutter_adaptive_liquid_glass/menu"] {
+                 "flutter_adaptive_liquid_glass/menu", "flutter_adaptive_liquid_glass/confirmation",
+                 "flutter_adaptive_liquid_glass/tab-symbol"] {
       registrar.addMethodCallDelegate(
         plugin, channel: FlutterMethodChannel(name: name, binaryMessenger: registrar.messenger()))
     }
@@ -60,6 +62,16 @@ public final class FlutterAdaptiveLiquidGlassPlugin: NSObject, FlutterPlugin {
     switch call.method {
     case "setAppearance":
       setAppearance(call.arguments as? String, result: result)
+    case "tabSymbol":
+      result(adaptiveTabSymbol(call.arguments))
+    case "missingTabSymbols":
+      let names = call.arguments as? [String] ?? []
+      result(names.filter { UIImage(systemName: $0) == nil })
+    case "presentConfirmation":
+      confirmation.present(call.arguments, from: registrar.viewController, reply: result)
+    case "dismissConfirmation":
+      confirmation.cancel(call.arguments as? Int)
+      result(nil)
     case "showMenu":
       menu.show(arguments: call.arguments, in: registrar.viewController?.viewIfLoaded, result: result)
     case "cancelMenu":

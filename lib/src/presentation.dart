@@ -1,17 +1,27 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:flutter/cupertino.dart' show CupertinoLocalizations;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderProxyBox, TransformLayer;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'feedback.dart';
+import 'material_capabilities.dart';
 import 'native_visibility.dart';
 import 'surface.dart';
 import 'theme.dart';
 import 'window_geometry.dart';
 import 'window_geometry_builder.dart';
 
-/// A centered alert or an action sheet presented near the bottom safe area.
+part 'confirmation.dart';
+
+/// A system alert or an action sheet without a source view. Both are centered
+/// in the iOS 26 design. Use [showLiquidGlassSheet] for a bottom sheet.
 enum LiquidGlassAlertStyle { alert, actionSheet }
 
 /// The initial and resting heights of a glass sheet.
@@ -43,11 +53,21 @@ class LiquidGlassAlertAction<T> {
   final IconData? icon;
 }
 
-/// Shows a glass alert using Flutter navigation, focus and text rendering.
+/// Shows a typed confirmation on the selected Flutter Navigator.
+///
+/// On iOS 26+, plain [Text] and text actions can use a system alert. Custom
+/// widgets, icons, scrims, semantic labels and pane placement use the same
+/// layout in Flutter. [preferredIndex] highlights one enabled, non-destructive
+/// ordinary action, indexed in the original [actions] list.
+///
+/// By default, tapping outside a centered alert leaves it open. Set
+/// [barrierDismissible] to true for a dismissible Flutter alert, or false to
+/// also disable the Flutter Escape shortcut. Action sheets and alerts with
+/// no enabled actions default to allowing dismissal.
 ///
 /// Attach a LiquidGlassNavigatorObserver to the selected Navigator when native
 /// glass is in use. Like a dialog, local inherited themes are captured on open.
-/// Barrier, back, escape and cancel actions return null. Programmatic
+/// Dismissal and cancel actions return null. Programmatic
 /// `Navigator.pop<T>(context, result)` has the usual Navigator behavior.
 /// [barrierColor] replaces the default scrim: 20% black in a light theme,
 /// 48% in a dark one.
@@ -58,7 +78,8 @@ Future<T?> showLiquidGlassAlert<T>({
   Widget? title,
   Widget? content,
   LiquidGlassAlertStyle style = LiquidGlassAlertStyle.alert,
-  bool barrierDismissible = true,
+  int? preferredIndex,
+  bool? barrierDismissible,
   bool useRootNavigator = true,
   RouteSettings? routeSettings,
   String? semanticLabel,
@@ -69,26 +90,62 @@ Future<T?> showLiquidGlassAlert<T>({
     throw ArgumentError.value(actions, 'actions', 'Must not be empty.');
   }
   final stableActions = List<LiquidGlassAlertAction<T>>.unmodifiable(actions);
+  if (preferredIndex != null) {
+    RangeError.checkValidIndex(preferredIndex, stableActions, 'preferredIndex');
+    final action = stableActions[preferredIndex];
+    if (!action.enabled || action.cancel || action.destructive) {
+      throw ArgumentError.value(
+        preferredIndex,
+        'preferredIndex',
+        'Only an enabled ordinary action may be preferred.',
+      );
+    }
+  }
+  final isSheet = style == LiquidGlassAlertStyle.actionSheet;
+  final dismissible =
+      barrierDismissible ??
+      (isSheet || !stableActions.any((item) => item.enabled));
+  // UIKit invokes a sheet's cancel action on outside dismissal. Without
+  // that callback Flutter could be left waiting for a result indefinitely.
+  final supportsDismissal = isSheet
+      ? dismissible &&
+            preferredIndex == null &&
+            stableActions.any((a) => a.cancel && a.enabled)
+      : !dismissible;
+  final system =
+      useRootNavigator &&
+      supportsDismissal &&
+      anchorPoint == null &&
+      barrierColor == null &&
+      semanticLabel == null &&
+      _plainLabel(title) &&
+      _plainLabel(content) &&
+      stableActions.any((item) => item.enabled) &&
+      stableActions.where((item) => item.cancel).length <= 1 &&
+      stableActions.every(
+        (item) =>
+            item.icon == null &&
+            item.label.trim().isNotEmpty &&
+            !(item.cancel && item.destructive),
+      ) &&
+      _supportsSystemAlert(context);
   return _showPopup<T>(
     context: context,
     useRootNavigator: useRootNavigator,
-    barrierDismissible: barrierDismissible,
+    barrierDismissible: dismissible,
     settings: routeSettings,
-    // A native glass view reads the bottom safe-area inset once, from where it
-    // first lays out. Sliding up from below would place the cancel group over
-    // the home-indicator inset and leave its glass short for the whole
-    // presentation, so native action sheets only fade.
-    slide:
-        style == LiquidGlassAlertStyle.actionSheet &&
-        LiquidGlassTheme.modeOf(context) != LiquidGlassMode.native,
+    transition: system ? _PopupTransition.system : _PopupTransition.alert,
     barrierColor: barrierColor ?? _modalBarrier(context),
     anchorPoint: anchorPoint,
-    preferLowerPane: style == LiquidGlassAlertStyle.actionSheet,
-    builder: (context) => _Alert<T>(
+    preferLowerPane: isSheet,
+    builder: (context) => _Confirmation<T>(
       title: title,
       content: content,
       actions: stableActions,
-      style: style,
+      preferred: preferredIndex,
+      requestSystem: system,
+      actionSheet: isSheet,
+      escape: barrierDismissible != false,
       semanticLabel: semanticLabel,
     ),
   );
@@ -144,7 +201,7 @@ Future<T?> showLiquidGlassSheet<T>({
     useRootNavigator: useRootNavigator,
     barrierDismissible: barrierDismissible,
     settings: routeSettings,
-    slide: true,
+    transition: _PopupTransition.sheet,
     anchorPoint: anchorPoint,
     preferLowerPane: true,
     barrierColor: barrierColor ?? _modalBarrier(context),
@@ -210,7 +267,7 @@ Future<T?> showLiquidGlassPopover<T>({
     requestFocus: requestFocus,
     barrierColor: barrierColor ?? Colors.black.withValues(alpha: .08),
     // The popover scales itself from its anchor edge; the route only fades.
-    scale: false,
+    transition: _PopupTransition.popover,
     followsAnchor: true,
     builder: (context) => _Popover(
       anchorContext: anchorContext,
@@ -230,6 +287,19 @@ Color _modalBarrier(BuildContext context) => Colors.black.withValues(
   alpha: Theme.of(context).brightness == Brightness.dark ? .48 : .2,
 );
 
+enum _PopupTransition { system, alert, sheet, popover }
+
+// A CupertinoApp has its own localized accessibility labels. A bare
+// WidgetsApp has neither delegate, so use Flutter's default strings there.
+MaterialLocalizations? _materialLabels(BuildContext context) =>
+    Localizations.of<MaterialLocalizations>(context, MaterialLocalizations);
+
+CupertinoLocalizations? _cupertinoLabels(BuildContext context) =>
+    Localizations.of<CupertinoLocalizations>(context, CupertinoLocalizations);
+
+MaterialLocalizations _popupLabels(BuildContext context) =>
+    _materialLabels(context) ?? const DefaultMaterialLocalizations();
+
 Future<T?> _showPopup<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -237,8 +307,7 @@ Future<T?> _showPopup<T>({
   required bool barrierDismissible,
   required RouteSettings? settings,
   bool? requestFocus,
-  bool slide = false,
-  bool scale = true,
+  required _PopupTransition transition,
   Offset? anchorPoint,
   bool preferLowerPane = false,
   bool followsAnchor = false,
@@ -260,7 +329,10 @@ Future<T?> _showPopup<T>({
               ),
       ),
       dismissible: barrierDismissible,
-      label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      label:
+          _materialLabels(context)?.modalBarrierDismissLabel ??
+          _cupertinoLabels(context)?.modalBarrierDismissLabel ??
+          const DefaultMaterialLocalizations().modalBarrierDismissLabel,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       // Global themes remain live. A locally scoped theme is captured, matching
       // Flutter's dialog behavior for a theme below the selected Navigator.
@@ -268,10 +340,11 @@ Future<T?> _showPopup<T>({
           ? null
           : localGlass,
       reduceMotion:
-          localGlass.reduceMotion || MediaQuery.disableAnimationsOf(context),
-      slide: slide,
-      scale: scale,
-      barrierColor: barrierColor,
+          transition == _PopupTransition.system ||
+          localGlass.reduceMotion ||
+          MediaQuery.disableAnimationsOf(context),
+      transition: transition,
+      scrim: barrierColor,
       // A popup whose own content is not on native glass would paint Flutter
       // material over the page's native views, so it isolates them, as other
       // popups do.
@@ -447,9 +520,8 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
     required this.themes,
     required this.localGlass,
     required this.reduceMotion,
-    required this.slide,
-    required this.scale,
-    required this.barrierColor,
+    required this.transition,
+    required this.scrim,
     required this.nativeContent,
     super.settings,
     super.requestFocus,
@@ -457,6 +529,15 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
 
   /// Whether the popup's content resolves to native glass.
   final bool nativeContent;
+  bool _usingFlutterSurface = false;
+  CurvedAnimation? _confirmationProgress;
+
+  void useFlutterSurface() {
+    _usingFlutterSurface = true;
+    _policyChanged();
+    changedInternalState();
+  }
+
   final ValueNotifier<bool> _keeps = ValueNotifier(false);
 
   /// Has focus whenever the primary focus is in the popup, including in a
@@ -476,6 +557,7 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
   /// magnifier of a focused field in the popup, or an app's guarded overlay.
   bool get _wantsKeep =>
       nativeContent &&
+      !_usingFlutterSurface &&
       nativeOverlayGuards.value == 0 &&
       !(_content.hasFocus &&
           nativeSelectionFocus(FocusManager.instance.primaryFocus!));
@@ -503,6 +585,13 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
   @override
   void install() {
     super.install();
+    if (confirmationTransition && !reduceMotion) {
+      _confirmationProgress = CurvedAnimation(
+        parent: animation!,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+    }
     _keeps.value = _wantsKeep;
     FocusManager.instance.addListener(_policyChanged);
     nativeOverlayGuards.addListener(_policyChanged);
@@ -512,6 +601,7 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
   void dispose() {
     FocusManager.instance.removeListener(_policyChanged);
     nativeOverlayGuards.removeListener(_policyChanged);
+    _confirmationProgress?.dispose();
     _keeps.dispose();
     _content.dispose();
     super.dispose();
@@ -523,20 +613,41 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
   final CapturedThemes themes;
   final LiquidGlassThemeData? localGlass;
   final bool reduceMotion;
-  final bool slide;
-  final bool scale;
+  final _PopupTransition transition;
+  bool get confirmationTransition => transition == _PopupTransition.alert;
+  final Color scrim;
   @override
-  final Color barrierColor;
+  Color get barrierColor =>
+      transition == _PopupTransition.system && !_usingFlutterSurface
+      ? Colors.transparent
+      : scrim;
   @override
   bool get barrierDismissible => dismissible;
   @override
   String get barrierLabel => label;
   @override
-  Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 220);
+  Duration get transitionDuration => reduceMotion
+      ? Duration.zero
+      : Duration(milliseconds: confirmationTransition ? 310 : 220);
   @override
-  Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+  Duration get reverseTransitionDuration => reduceMotion
+      ? Duration.zero
+      : Duration(milliseconds: confirmationTransition ? 270 : 180);
+
+  @override
+  Widget buildModalBarrier() {
+    final progress = _confirmationProgress;
+    if (progress == null || offstage) return super.buildModalBarrier();
+    // The scrim clears with the alert, including when a pop interrupts entry.
+    return AnimatedModalBarrier(
+      color: progress.drive(
+        ColorTween(begin: barrierColor.withValues(alpha: 0), end: barrierColor),
+      ),
+      dismissible: barrierDismissible,
+      semanticsLabel: barrierLabel,
+      barrierSemanticsDismissible: semanticsDismissible,
+    );
+  }
 
   @override
   Widget buildPage(
@@ -567,10 +678,18 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
         MediaQuery.disableAnimationsOf(context)) {
       return child;
     }
+    if (confirmationTransition) {
+      // Opacity here would isolate the BackdropFilter from the page below.
+      // The panel animates its foreground and sampled background separately.
+      return IgnorePointer(
+        ignoring: animation.status != AnimationStatus.completed,
+        child: child,
+      );
+    }
     final curve = animation.drive(CurveTween(curve: Curves.easeOutCubic));
     return FadeTransition(
       opacity: curve,
-      child: slide
+      child: transition == _PopupTransition.sheet
           ? SlideTransition(
               position: Tween(
                 begin: const Offset(0, .1),
@@ -578,199 +697,7 @@ class _GlassPopupRoute<T> extends PopupRoute<T> implements NativeKeepingPopup {
               ).animate(curve),
               child: child,
             )
-          : scale
-          ? ScaleTransition(
-              scale: Tween(begin: .96, end: 1.0).animate(curve),
-              child: child,
-            )
           : child,
-    );
-  }
-}
-
-class _Alert<T> extends StatefulWidget {
-  const _Alert({
-    required this.title,
-    required this.content,
-    required this.actions,
-    required this.style,
-    required this.semanticLabel,
-  });
-
-  final Widget? title;
-  final Widget? content;
-  final List<LiquidGlassAlertAction<T>> actions;
-  final LiquidGlassAlertStyle style;
-  final String? semanticLabel;
-
-  @override
-  State<_Alert<T>> createState() => _AlertState<T>();
-}
-
-class _AlertState<T> extends State<_Alert<T>> {
-  bool _submitted = false;
-
-  void _select(LiquidGlassAlertAction<T> action) {
-    if (_submitted || !action.enabled || !ModalRoute.of(context)!.isCurrent) {
-      return;
-    }
-    _submitted = true;
-    LiquidGlassFeedback.tap(context);
-    Navigator.of(context).pop<T>(action.cancel ? null : action.value);
-  }
-
-  Widget _button(LiquidGlassAlertAction<T> action) {
-    final theme = Theme.of(context);
-    return TextButton(
-      onPressed: action.enabled ? () => _select(action) : null,
-      style: TextButton.styleFrom(
-        enableFeedback: false,
-        minimumSize: const Size(48, 52),
-        foregroundColor: action.destructive
-            ? theme.colorScheme.error
-            : LiquidGlassTheme.of(context).colors.accent ??
-                  theme.colorScheme.primary,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        shape: const RoundedRectangleBorder(),
-        textStyle: theme.textTheme.titleMedium?.copyWith(
-          fontWeight: action.cancel ? FontWeight.w600 : FontWeight.w400,
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (action.icon != null) ...[
-            Icon(action.icon),
-            const SizedBox(width: 8),
-          ],
-          Flexible(child: Text(action.label, textAlign: TextAlign.center)),
-        ],
-      ),
-    );
-  }
-
-  /// Two alert actions sit side by side, with the cancel action first, as in
-  /// UIKit. Large text stacks them so labels keep a usable width.
-  Widget _pair(List<LiquidGlassAlertAction<T>> actions) {
-    final ordered = actions.first.cancel || !actions.last.cancel
-        ? actions
-        : actions.reversed.toList();
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: _button(ordered.first)),
-          const VerticalDivider(width: 1),
-          Expanded(child: _button(ordered.last)),
-        ],
-      ),
-    );
-  }
-
-  Widget _group(Widget child) => LiquidGlassSurface(
-    radius: 28,
-    child: Material(
-      color: Colors.transparent,
-      child: SingleChildScrollView(child: child),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final media = MediaQuery.of(context);
-    final isSheet = widget.style == LiquidGlassAlertStyle.actionSheet;
-    // An action sheet keeps its cancel actions apart from the other actions.
-    final grouped = isSheet && widget.actions.any((action) => action.cancel);
-    final main = grouped
-        ? widget.actions.where((action) => !action.cancel).toList()
-        : widget.actions;
-    final cancel = grouped
-        ? widget.actions.where((action) => action.cancel).toList()
-        : <LiquidGlassAlertAction<T>>[];
-    final sideBySide =
-        !isSheet && main.length == 2 && media.textScaler.scale(17) <= 22;
-    final hasText = widget.title != null || widget.content != null;
-    return Padding(
-      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
-      child: SafeArea(
-        minimum: const EdgeInsets.all(16),
-        child: Align(
-          alignment: isSheet ? Alignment.bottomCenter : Alignment.center,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: isSheet ? 480 : 360),
-            child: Semantics(
-              scopesRoute: true,
-              namesRoute: true,
-              label:
-                  widget.semanticLabel ??
-                  MaterialLocalizations.of(context).alertDialogLabel,
-              explicitChildNodes: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (hasText || main.isNotEmpty)
-                    Flexible(
-                      child: _group(
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (hasText)
-                              Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (widget.title != null)
-                                      DefaultTextStyle.merge(
-                                        style: theme.textTheme.titleLarge,
-                                        textAlign: TextAlign.center,
-                                        child: widget.title!,
-                                      ),
-                                    if (widget.title != null &&
-                                        widget.content != null)
-                                      const SizedBox(height: 12),
-                                    if (widget.content != null) widget.content!,
-                                  ],
-                                ),
-                              ),
-                            if (sideBySide) ...[
-                              const Divider(height: 1),
-                              _pair(main),
-                            ] else
-                              for (final action in main) ...[
-                                if (hasText || action != main.first)
-                                  const Divider(height: 1),
-                                _button(action),
-                              ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (cancel.isNotEmpty) ...[
-                    if (hasText || main.isNotEmpty) const SizedBox(height: 8),
-                    _group(
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final action in cancel) ...[
-                            if (action != cancel.first)
-                              const Divider(height: 1),
-                            _button(action),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -899,7 +826,7 @@ class _SheetState extends State<_Sheet> with SingleTickerProviderStateMixin {
                       namesRoute: true,
                       label:
                           widget.semanticLabel ??
-                          MaterialLocalizations.of(context).dialogLabel,
+                          _popupLabels(context).dialogLabel,
                       explicitChildNodes: true,
                       child: LiquidGlassSurface(
                         key: const ValueKey('liquid-glass-sheet-surface'),
@@ -1096,7 +1023,7 @@ class _FitSheetState extends State<_FitSheet>
                     namesRoute: true,
                     label:
                         widget.semanticLabel ??
-                        MaterialLocalizations.of(context).dialogLabel,
+                        _popupLabels(context).dialogLabel,
                     explicitChildNodes: true,
                     child: LiquidGlassSurface(
                       key: const ValueKey('liquid-glass-sheet-surface'),
@@ -1298,8 +1225,7 @@ class _PopoverState extends State<_Popover> {
               scopesRoute: true,
               namesRoute: true,
               label:
-                  widget.semanticLabel ??
-                  MaterialLocalizations.of(context).popupMenuLabel,
+                  widget.semanticLabel ?? _popupLabels(context).popupMenuLabel,
               explicitChildNodes: true,
               child: LiquidGlassSurface(
                 key: const ValueKey('liquid-glass-popover-surface'),

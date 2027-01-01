@@ -1,15 +1,20 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart' show CupertinoTheme;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
+import 'package:flutter/gestures.dart'
+    show EagerGestureRecognizer, kPrimaryButton;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
 import 'controls.dart';
 import 'actions.dart';
 import 'button_group.dart';
 import 'fallback_pressable.dart';
-import 'fallback_selection_track.dart';
 import 'feedback.dart';
+import 'material_capabilities.dart';
 import 'menu.dart';
 import 'menu_data.dart';
 import 'native_button_layout.dart';
@@ -18,12 +23,15 @@ import 'native_platform.dart';
 import 'native_tab_bar.dart';
 import 'native_tab_item.dart';
 import 'surface.dart';
+import 'tab_symbol.dart';
 import 'theme.dart';
 import 'native_visibility.dart';
 import 'window_geometry.dart';
 import 'window_geometry_builder.dart';
 
 part 'adaptive_tab_scaffold.dart';
+part 'fallback_tab_bar.dart';
+part 'tab_overflow.dart';
 
 @immutable
 class LiquidGlassTabItem {
@@ -33,20 +41,40 @@ class LiquidGlassTabItem {
     this.selectedIcon,
     this.sfSymbol,
     this.badge,
-  });
+  }) : _more = false;
+
+  // UIKit always titles the generated More destination, even if every
+  // ordinary tab has an empty visual title.
+  const LiquidGlassTabItem._more(this.label)
+    : icon = Icons.more_horiz_rounded,
+      sfSymbol = 'ellipsis',
+      selectedIcon = null,
+      badge = null,
+      _more = true;
+  final bool _more;
+
+  /// A localized destination name. Keep this descriptive even when
+  /// [LiquidGlassTabBar.showLabels] is false: it is still announced.
   final String label;
+
+  /// The portable glyph, also used if [sfSymbol] is unavailable on this OS.
   final IconData icon;
   final IconData? selectedIcon;
+
+  /// On iOS, use the system symbol in both states.
   final String? sfSymbol;
   final String? badge;
 }
 
+/// A controlled bar with two to five destinations. Include search in [items]
+/// when it is a destination, or use [trailingAction] for a separate command.
 class LiquidGlassTabBar extends StatelessWidget {
   const LiquidGlassTabBar({
     super.key,
     required this.items,
     required this.selectedIndex,
     required this.onSelected,
+    this.showLabels = true,
     this.trailingAction,
   }) : assert(items.length >= 2 && items.length <= 5),
        assert(selectedIndex >= 0 && selectedIndex < items.length);
@@ -55,37 +83,66 @@ class LiquidGlassTabBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
+  /// Show destination names on a horizontal bar. Set to false to center each
+  /// icon in its tab. The names remain available to assistive technology.
+  /// At accessibility text sizes, holding a titleless tab previews the icon
+  /// alone. The generated More button and its list retain their titles.
+  /// On a vertical bar UIKit reveals the names while the bar is held.
+  final bool showLabels;
+
+  bool _showsTitle(LiquidGlassTabItem item) => showLabels || item._more;
+
   /// An independent button such as search. On a bottom bar it follows the
   /// tabs: on the right in LTR and the left in RTL. UIKit controls placement
   /// on a vertical bar. Pressing it leaves the selected tab unchanged.
   /// Supply an `sfSymbol` or `icon` to replace the default magnifying glass.
+  /// With five destinations, compact bars list the fifth destination and
+  /// this action under More. A regular-width, regular-height UIKit window
+  /// can show all six controls, as can a regular-height vertical bar.
   final LiquidGlassAction? trailingAction;
 
   @override
   Widget build(BuildContext context) {
+    assert(
+      showLabels || items.every((item) => item.label.trim().isNotEmpty),
+      'Icon-only tabs need a nonempty label for accessibility.',
+    );
     final glassTheme = LiquidGlassTheme.of(context);
     if (glassTheme.resolveTabBar(nativeAvailable: liquidGlassNativeAvailable) !=
         LiquidGlassMode.native) {
-      return _buildFallback(context);
+      return _needsMore ? _TabOverflow(bar: this) : _buildFallback(context);
     }
-    return withWindowGeometry(context, _buildNative);
+    return withWindowGeometry(context, _buildNative, readSizeClasses: true);
   }
+
+  bool get _needsMore => items.length == 5 && trailingAction != null;
 
   Widget _buildNative(BuildContext context) {
     final glassTheme = LiquidGlassTheme.of(context);
-    final slot = _SideTabSlot.maybeOf(context);
+    final slot = _SystemTabSlot.maybeOf(context);
     final placement = slot?.placement ?? _SidePlacement.of(context);
+    final geometry = LiquidGlassWindowGeometry.of(context);
+    // A landscape iPhone can have regular width but compact height. A
+    // vertical bar instead uses the available height, even at compact width.
+    // Keep UIKit's tabs and put a full-size More list on the Navigator.
+    final fitsSix = placement != null
+        ? geometry.verticalSizeClass != LiquidGlassWindowSizeClass.compact
+        : geometry.horizontalSizeClass == LiquidGlassWindowSizeClass.regular &&
+              geometry.verticalSizeClass == LiquidGlassWindowSizeClass.regular;
+    if (_needsMore && !fitsSix) return _TabOverflow(bar: this);
     final action = trailingAction;
     final actionIcon = action?.icon ?? Icons.search;
     final native = NativeVisibility(
       child: NativeTabBar(
         verticalOnLeft: placement?.left,
+        onTopBarHeightChanged: slot?.onTopBarHeightChanged,
         leadingBarActions: slot?.leading ?? const [],
         barActions: slot?.actions ?? const [],
         items: [
           for (final item in items)
             nativeTabItem(
               label: item.label,
+              showLabel: placement != null || _showsTitle(item),
               icon: item.icon,
               selectedIcon: item.selectedIcon,
               sfSymbol: item.sfSymbol,
@@ -99,6 +156,7 @@ class LiquidGlassTabBar extends StatelessWidget {
             : nativeTabItem(
                 label: action.label,
                 icon: actionIcon,
+                badge: action.badge,
                 sfSymbol:
                     action.sfSymbol ??
                     (actionIcon == Icons.search ? 'magnifyingglass' : null),
@@ -120,9 +178,8 @@ class LiquidGlassTabBar extends StatelessWidget {
         },
       ),
     );
-    // An isolating popup hides a vertical bar. There is no painted rail to
-    // substitute for UIKit's layout or its overflow menu.
-    final tabBar = placement != null
+    // Only bottom bars have a matching painted stand-in during isolation.
+    final tabBar = placement != null || _usesTabletTabs(geometry)
         ? native
         : NativeCoverFallback(
             fallback: _buildFallback,
@@ -147,225 +204,7 @@ class LiquidGlassTabBar extends StatelessWidget {
     return _SideTabPortal(placement: placement, child: bar);
   }
 
-  Widget _buildFallback(BuildContext context) {
-    final tabs = LiquidGlassSurface(
-      radius: 32,
-      padding: const EdgeInsets.all(6),
-      child: FallbackSelectionTrack(
-        selectedIndex: selectedIndex,
-        children: [
-          for (var index = 0; index < items.length; index++)
-            _TabItem(
-              item: items[index],
-              selected: index == selectedIndex,
-              onTap: () {
-                if (!LiquidGlassFeedback.canInteract(context)) return;
-                if (index != selectedIndex) {
-                  LiquidGlassFeedback.selection(context);
-                }
-                onSelected(index);
-              },
-            ),
-        ],
-      ),
-    );
-    final action = trailingAction;
-    if (action == null) {
-      return SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: tabs,
-      );
-    }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final insets = MediaQuery.paddingOf(context);
-        final left = insets.left < 12 ? 12.0 : insets.left;
-        final right = insets.right < 12 ? 12.0 : insets.right;
-        // Save space on the margins, gap and separate action before taking
-        // it from the tabs. Five 48-point tabs and search then fit in 320.
-        final needed = left + right + items.length * 48 + 2 * 6 + 10 + 64;
-        final compact = constraints.maxWidth < needed;
-        return SafeArea(
-          top: false,
-          minimum: EdgeInsets.symmetric(
-            horizontal: compact ? 4 : 12,
-            vertical: 8,
-          ),
-          child: Row(
-            children: [
-              Expanded(child: tabs),
-              SizedBox(width: compact ? 8 : 10),
-              _TrailingTab(action: action, diameter: compact ? 52 : 64),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// The round button after the fallback tab capsule.
-class _TrailingTab extends StatelessWidget {
-  const _TrailingTab({required this.action, required this.diameter});
-  final LiquidGlassAction action;
-  final double diameter;
-
-  @override
-  Widget build(BuildContext context) {
-    final onPressed = action.onPressed;
-    final glassColors = LiquidGlassTheme.of(context).colors;
-    return Semantics(
-      button: true,
-      enabled: onPressed != null,
-      label: action.label,
-      excludeSemantics: true,
-      onTap: onPressed == null
-          ? null
-          : () {
-              if (!LiquidGlassFeedback.canInteract(context)) return;
-              LiquidGlassFeedback.tap(context);
-              onPressed();
-            },
-      child: Opacity(
-        opacity: onPressed == null ? .48 : 1,
-        child: LiquidGlassSurface(
-          radius: 32,
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            child: FallbackPressable(
-              borderRadius: BorderRadius.circular(32),
-              onTap: onPressed == null
-                  ? null
-                  : () {
-                      if (!LiquidGlassFeedback.canInteract(context)) return;
-                      onPressed();
-                    },
-              child: SizedBox.square(
-                dimension: diameter,
-                child: Icon(
-                  action.icon ?? Icons.search,
-                  size: 24,
-                  color:
-                      glassColors.foreground ??
-                      Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TabItem extends StatelessWidget {
-  const _TabItem({
-    required this.item,
-    required this.selected,
-    required this.onTap,
-  });
-  final LiquidGlassTabItem item;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final glassColors = LiquidGlassTheme.of(context).colors;
-    final color = selected
-        ? glassColors.selectedForeground ??
-              glassColors.foreground ??
-              colors.onSurface
-        : glassColors.foreground ?? colors.onSurface;
-    const iconSize = 20.0;
-    final icon = Icon(
-      selected ? item.selectedIcon ?? item.icon : item.icon,
-      size: iconSize,
-      color: color,
-    );
-    final badge = item.badge;
-    return Semantics(
-      selected: selected,
-      button: true,
-      label: badge == null || badge.isEmpty
-          ? item.label
-          : '${item.label}, $badge',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(26),
-        child: FallbackPressable(
-          borderRadius: BorderRadius.circular(26),
-          onTap: onTap,
-          scaleOnPress: false,
-          feedbackOnTap: false,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52, minWidth: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (badge == null)
-                    icon
-                  else
-                    SizedBox(
-                      width: double.infinity,
-                      height: iconSize,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          icon,
-                          // Keep the badge beside the glyph and inside its own
-                          // tab, including in RTL and on narrow bars.
-                          Positioned.fill(
-                            child: Align(
-                              alignment: AlignmentDirectional.topEnd,
-                              child: FractionallySizedBox(
-                                widthFactor: .5,
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    start: iconSize / 2 + 2,
-                                  ),
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: AlignmentDirectional.topStart,
-                                    child: Badge(
-                                      label: badge.isEmpty
-                                          ? null
-                                          : Text(badge, maxLines: 1),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 2),
-                  Text(
-                    item.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 11,
-                      height: 1.1,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _buildFallback(BuildContext context) => _FallbackTabBar(bar: this);
 }
 
 /// Use as Scaffold.appBar. Flutter owns navigation; actions are explicit.
@@ -396,8 +235,11 @@ class LiquidGlassNavigationBar extends StatelessWidget
   static const _bottomGap = (64 - NativeButtonLayout.barHeight) / 2;
 
   @override
-  Widget build(BuildContext context) =>
-      withWindowGeometry(context, (_) => LayoutBuilder(builder: _build));
+  Widget build(BuildContext context) => withWindowGeometry(
+    context,
+    (_) => LayoutBuilder(builder: _build),
+    readSizeClasses: true,
+  );
 
   Widget _build(BuildContext context, BoxConstraints constraints) {
     final theme = Theme.of(context);
@@ -438,15 +280,30 @@ class LiquidGlassNavigationBar extends StatelessWidget
             preferredSize.height,
           );
     final occlusions = geometry.occlusionSafeInsets(band);
+    // The corner guide uses physical coordinates, even in a right-to-left
+    // Flutter subtree. Only the row at the top of the window shares it.
+    final corners = fullWidth && media.padding.top >= geometry.safeArea.top
+        ? geometry.windowControlMargins
+        : null;
+    final tablet = corners != null && !guided;
+    double inset(double safe, double occlusion, double? corner) {
+      final obstruction = math.max(safe, occlusion);
+      if (!tablet || corner == null) return obstruction + margin;
+      // Ordinary iPad margins are included in the guide. Leave 12pt between
+      // the window controls and the nearest 44pt action when they appear.
+      final edge = corner > 20 ? corner + 12 : 10.0;
+      return math.max(edge, obstruction + 10);
+    }
+
     final left = guided
         ? math.max(margin, math.max(media.padding.left, band.left))
-        : math.max(media.padding.left, occlusions.left) + margin;
+        : inset(media.padding.left, occlusions.left, corners?.left);
     final right = guided
         ? math.max(
             margin,
             math.max(media.padding.right, geometry.size.width - band.right),
           )
-        : math.max(media.padding.right, occlusions.right) + margin;
+        : inset(media.padding.right, occlusions.right, corners?.right);
     // Even with horizontal bars, the compact cover has very little room
     // beside the clock and camera. UIKit puts its title after the first tray.
     final alignStart =
@@ -512,7 +369,9 @@ class LiquidGlassNavigationBar extends StatelessWidget
     // Flutter owns the safe area and title geometry in both renderers. This
     // keeps native capsules in the same panes during a route transition.
     final gutter = nativeMode || guided ? 0.0 : 8.0;
-    final height = !guided
+    final height = tablet && nativeMode
+        ? 54.0
+        : !guided
         ? band.height
         : vertical
         ? band.bottom + _bottomGap
@@ -530,8 +389,11 @@ class LiquidGlassNavigationBar extends StatelessWidget
                   delegate: _NavigationLayout(
                     direction,
                     gap,
-                    guideCenter: guided
-                        ? Offset(geometry.size.width / 2 - left, band.center.dy)
+                    guideCenter: guided || tablet
+                        ? Offset(
+                            geometry.size.width / 2 - left,
+                            guided ? band.center.dy : height / 2 - gutter - 5,
+                          )
                         : null,
                     alignStart: alignStart,
                   ),

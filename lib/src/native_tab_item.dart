@@ -6,39 +6,42 @@ import 'package:flutter/material.dart';
 class NativeTabItem {
   const NativeTabItem({
     required this.label,
+    this.showLabel = true,
     this.symbol,
-    this.icon,
+    required this.icon,
     this.selectedIcon,
     this.badge,
   });
 
   final String label;
+  final bool showLabel;
 
-  /// An SF Symbol for both states; otherwise [icon] and [selectedIcon] are
-  /// drawn as bitmaps.
+  /// An SF Symbol for both states, when installed on the user's OS. Keep
+  /// both portable glyphs until UIKit has checked the name.
   final String? symbol;
-  final IconData? icon;
+  final IconData icon;
   final IconData? selectedIcon;
 
   /// `null` shows no badge, an empty string a dot, other text a text badge.
   final String? badge;
 
   /// Everything whose change recreates the native view; badges update in place.
-  int get structuralSignature => Object.hash(label, symbol, icon, selectedIcon);
+  int get structuralSignature =>
+      Object.hash(label, showLabel, symbol, icon, selectedIcon);
 }
 
 NativeTabItem nativeTabItem({
   required String label,
   required IconData icon,
+  bool showLabel = true,
   IconData? selectedIcon,
   String? sfSymbol,
   String? badge,
 }) => NativeTabItem(
   label: label,
-  symbol: sfSymbol,
-  // UIKit sizes SF Symbols consistently. Mixing a selected bitmap with an
-  // unselected symbol can expand the bitmap over the complete native pill.
-  icon: sfSymbol == null ? icon : null,
-  selectedIcon: sfSymbol == null ? selectedIcon : null,
+  showLabel: showLabel,
+  symbol: sfSymbol == '' ? null : sfSymbol,
+  icon: icon,
+  selectedIcon: selectedIcon,
   badge: badge,
 );

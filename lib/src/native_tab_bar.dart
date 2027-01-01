@@ -12,6 +12,7 @@ import 'menu_data.dart';
 import 'native_icon_raster.dart';
 import 'native_tab_item.dart';
 import 'native_visibility.dart';
+import 'tab_symbol.dart';
 
 /// The system tab bar on iOS 26+: a `UITabBarController` in a platform view.
 ///
@@ -32,6 +33,7 @@ class NativeTabBar extends StatefulWidget {
     this.action,
     this.onActionPressed,
     this.verticalOnLeft,
+    this.onTopBarHeightChanged,
     this.leadingBarActions = const [],
     this.barActions = const [],
   });
@@ -50,16 +52,22 @@ class NativeTabBar extends StatefulWidget {
   final bool? verticalOnLeft;
   bool get vertical => verticalOnLeft != null;
 
+  /// The iPad controller's reserved height excluding the status inset.
+  final ValueChanged<double>? onTopBarHeightChanged;
+  bool get top => onTopBarHeightChanged != null;
+
   final List<LiquidGlassAction> leadingBarActions;
   final List<LiquidGlassAction> barActions;
 
   /// The platform view type registered by the iOS plugin.
   static const viewType = 'flutter_adaptive_liquid_glass/tab-bar';
 
-  /// The bar's height, below a transparent band of [glassOverflow] into which
-  /// its glass may extend without being clipped.
-  static const height = 72.0;
-  static const glassOverflow = 20.0;
+  /// The interactive bar is 62pt tall, 21pt above the bottom. UIKit rejects
+  /// touches above the controller even when the glass is visible there.
+  static const height = 83.0;
+
+  /// Transparent band for pressed glass inside the 92pt Flutter slot.
+  static const glassOverflow = 9.0;
 
   /// The side of a tab's bitmap, in points, with the glyph filling it. A
   /// Material glyph's ink is about 0.8 of its size, so its ink is about as
@@ -87,7 +95,9 @@ class _NativeTabBarState extends State<NativeTabBar> {
   static int _structureOf(NativeTabBar bar) => Object.hashAll([
     for (final item in bar.items) item.structuralSignature,
     bar.action?.structuralSignature,
+    bar.onActionPressed != null,
     bar.verticalOnLeft,
+    bar.top,
   ]);
 
   // Callbacks are resolved from the current widget at dispatch time. A new
@@ -173,9 +183,16 @@ class _NativeTabBarState extends State<NativeTabBar> {
   Future<void> _preparePayloads() async {
     final request = ++_payloadRequest;
     _lastNativeSelectedIndex = null;
+    final missing = await missingTabSymbols({
+      for (final item in widget.items) ?item.symbol,
+      ?widget.action?.symbol,
+    });
+    if (!mounted || request != _payloadRequest) return;
     Future<Map<String, Object?>> payload(NativeTabItem item) async {
       final symbol = item.symbol, icon = item.icon;
-      if (symbol != null || icon == null) {
+      if (symbol != null && !missing.contains(symbol)) {
+        // Mixing a symbol with a selected bitmap can expand the bitmap
+        // over the complete native pill. Keep both states in one format.
         return {
           'label': item.label,
           'symbol': symbol,
@@ -257,6 +274,11 @@ class _NativeTabBarState extends State<NativeTabBar> {
     // Its numeric indices refer to the previous list of tabs.
     if (!mounted || version != _payloadRequest) return;
     switch (call.method) {
+      case 'topBarHeight':
+        final height = call.arguments;
+        if (height is num) {
+          widget.onTopBarHeightChanged?.call(height.toDouble());
+        }
       case 'tabSelected':
         final index = call.arguments;
         if (index is! int) return;
@@ -339,7 +361,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     final width = constraints.hasBoundedWidth
         ? constraints.maxWidth
         : MediaQuery.sizeOf(context).width;
-    final height = widget.vertical
+    final height = widget.vertical || widget.top
         ? constraints.maxHeight
         : NativeTabBar.height + NativeTabBar.glassOverflow;
     if (tabs == null || (widget.action != null && action == null)) {
@@ -360,18 +382,27 @@ class _NativeTabBarState extends State<NativeTabBar> {
             for (var i = 0; i < tabs.length; ++i)
               {
                 ...tabs[i],
+                'showLabel':
+                    i < widget.items.length && widget.items[i].showLabel,
                 'badge': i < widget.items.length ? widget.items[i].badge : null,
               },
           ],
           if (action != null && widget.action != null)
-            'action': {...action, 'badge': widget.action!.badge},
+            'action': {
+              ...action,
+              'badge': widget.action!.badge,
+              'enabled': widget.onActionPressed != null,
+            },
           'currentIndex': widget.currentIndex,
           'selectedItemColor': widget.selectedItemColor.toARGB32(),
           'brightness': dark ? 'dark' : 'light',
           'rtl': rtl,
-          'glassOverflow': widget.vertical ? 0.0 : NativeTabBar.glassOverflow,
-          if (widget.vertical) ...{
-            'verticalOnLeft': widget.verticalOnLeft,
+          'glassOverflow': widget.vertical || widget.top
+              ? 0.0
+              : NativeTabBar.glassOverflow,
+          if (widget.vertical) 'verticalOnLeft': widget.verticalOnLeft,
+          if (widget.top) 'top': true,
+          if (widget.vertical || widget.top) ...{
             'leadingBarActions': _leadingBarItems,
             'barActions': _barItems,
           },

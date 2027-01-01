@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/src/native_visibility.dart';
 import 'package:flutter_adaptive_liquid_glass/src/navigator_observer.dart';
 import 'package:flutter_adaptive_liquid_glass/src/presentation.dart';
-import 'package:flutter_adaptive_liquid_glass/src/surface.dart';
 import 'package:flutter_adaptive_liquid_glass/src/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -30,13 +29,8 @@ void main() {
       await tester.tap(find.text('Unavailable'));
       await tester.pump();
       expect(completions, 0);
-      final delete = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Delete'),
-      );
-      expect(
-        delete.style!.foregroundColor!.resolve({}),
-        Theme.of(fixture.context).colorScheme.error,
-      );
+      final delete = tester.widget<Text>(find.text('Delete'));
+      expect(delete.style!.color, const Color(0xffff383c));
       final deletePosition = tester.getCenter(find.text('Delete'));
       await tester.tapAt(deletePosition);
       await tester.tapAt(deletePosition);
@@ -794,10 +788,13 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    final keep = tester.getRect(find.widgetWithText(TextButton, 'Keep'));
-    final delete = tester.getRect(find.widgetWithText(TextButton, 'Delete'));
+    final keep = tester.getRect(find.widgetWithText(AnimatedContainer, 'Keep'));
+    final delete = tester.getRect(
+      find.widgetWithText(AnimatedContainer, 'Delete'),
+    );
     expect(keep.top, delete.top);
-    expect(keep.right, lessThanOrEqualTo(delete.left));
+    expect(delete.left - keep.right, 8);
+    expect(keep.height, 48);
     expect(keep.width, closeTo(delete.width, .5));
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
@@ -824,9 +821,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(find.widgetWithText(TextButton, 'Second')).dy,
+      tester.getTopLeft(find.widgetWithText(AnimatedContainer, 'Second')).dy,
       greaterThan(
-        tester.getBottomLeft(find.widgetWithText(TextButton, 'First')).dy - 1,
+        tester
+                .getBottomLeft(find.widgetWithText(AnimatedContainer, 'First'))
+                .dy -
+            1,
       ),
     );
     await tester.tap(find.text('First'));
@@ -844,15 +844,15 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    final one = tester.getRect(find.widgetWithText(TextButton, 'One'));
-    final two = tester.getRect(find.widgetWithText(TextButton, 'Two'));
+    final one = tester.getRect(find.widgetWithText(AnimatedContainer, 'One'));
+    final two = tester.getRect(find.widgetWithText(AnimatedContainer, 'Two'));
     expect(two.top, greaterThanOrEqualTo(one.bottom));
     await tester.tap(find.text('Three'));
     await tester.pumpAndSettle();
     expect(await future, 3);
   });
 
-  testWidgets('action sheet keeps cancel in its own group below the rest', (
+  testWidgets('unanchored action sheet centers a single panel, cancel last', (
     tester,
   ) async {
     final fixture = await _host(tester);
@@ -866,20 +866,16 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    final surfaces = find.byType(LiquidGlassSurface);
-    expect(surfaces, findsNWidgets(2));
-    expect(
-      find.descendant(of: surfaces.first, matching: find.text('Delete')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: surfaces.last, matching: find.text('Dismiss')),
-      findsOneWidget,
-    );
-    final gap =
-        tester.getTopLeft(surfaces.last).dy -
-        tester.getBottomLeft(surfaces.first).dy;
-    expect(gap, closeTo(8, .5));
+    final panel = tester.getRect(find.byType(ClipRSuperellipse));
+    expect(panel.center, const Offset(400, 300));
+    expect(panel.size, const Size(320, 192));
+    expect(find.byType(Divider), findsNothing);
+    expect(find.byType(VerticalDivider), findsNothing);
+    Rect action(String label) =>
+        tester.getRect(find.widgetWithText(AnimatedContainer, label));
+    expect(action('Delete').top - action('Edit').bottom, 8);
+    expect(action('Dismiss').top - action('Delete').bottom, 8);
+    expect(panel.bottom - action('Dismiss').bottom, 16);
     await tester.tap(find.text('Dismiss'));
     await tester.pumpAndSettle();
     expect(await future, isNull);

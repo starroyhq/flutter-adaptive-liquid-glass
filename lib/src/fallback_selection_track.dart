@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'theme.dart';
 
-/// One moving thumb shared by tabs and segments. The content determines height,
+/// One moving thumb for equal-width segments. The content determines height,
 /// so larger text can grow the track without clipping labels or hit targets.
 class FallbackSelectionTrack extends StatelessWidget {
   const FallbackSelectionTrack({

@@ -1,3 +1,35 @@
+## 0.13.0
+
+- **Behavior change:** tapping outside `showLiquidGlassAlert` now keeps an
+  ordinary alert open. Pass `barrierDismissible: true` for the previous
+  behavior. Action sheets and alerts with all actions disabled remain
+  dismissible by default. An explicit `false` also disables Flutter's Escape
+  shortcut. System presentations use UIKit keyboard behavior.
+- On iOS 26+ supported plain-text alerts and source-less action sheets use
+  `UIAlertController`. The same API handles custom widgets, icons, pane
+  placement and fallback platforms. Both styles are centered, with individual
+  rounded buttons and adaptive action order. Use `showLiquidGlassSheet` for
+  bottom content. `preferredIndex` highlights an enabled ordinary action.
+- `LiquidGlassTabBar.showLabels` and `LiquidGlassSearchScaffold.showTabLabels`
+  default to `true`. Hide horizontal captions without losing accessibility
+  names. The iPhone Duo system side bar still shows names when held. Missing
+  SF Symbols use the supplied Flutter icons.
+- With five destinations and a separate command, compact bottom bars and
+  compact-height side bars put the fifth destination and command under More.
+  `LiquidGlassAdaptiveTabScaffold` puts tabs at the top of a regular-width
+  iPad window. Navigation actions leave room for window controls.
+- Restore touch handling at the top edge of the iOS bottom bar and prevent
+  duplicate selections when releasing the large content viewer. Flutter
+  bottom bars on older iOS and Android now size to their items, follow a drag
+  across tabs, and show a centered preview at accessibility text sizes. Quick
+  taps finish the lift animation without delaying the selection callback.
+- Alerts, sheets, popovers and Flutter menus can resolve default labels
+  without a Material localization delegate. Search and pickers still require
+  one.
+- **Upgrading from 0.12.x:** use `^0.13.0`, run `flutter pub get` and rebuild
+  the iOS app. See the [upgrade guide](doc/release-0.13.0.md) for alert
+  dismissal, tab placement and the existing native menu timing limitation.
+
 ## 0.12.0
 
 - On iPhone Duo, UIKit handles both the vertical and horizontal tab bar.

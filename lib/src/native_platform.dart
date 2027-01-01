@@ -28,7 +28,7 @@ bool get liquidGlassPlatformSupported {
   return (_iosMajorVersion ?? 0) >= _firstGlassVersion;
 }
 
-/// Limit implicit window subscriptions to platforms with vertical system bars.
+/// Whether standalone controls may need the system's vertical bar edge.
 /// UIKit decides placement from the window traits, never a device name.
 bool get mayHaveVerticalSystemBars =>
     liquidGlassPlatformSupported && (_iosMajorVersion ?? 0) >= 27;

@@ -153,6 +153,55 @@ void main() {
   }
 
   testWidgets(
+    'a rejected system alert restores the scrim and isolates the page',
+    (tester) async {
+      await pumpPage(tester);
+      const channel = MethodChannel(
+        'flutter_adaptive_liquid_glass/confirmation',
+      );
+      final nativeReply = Completer<int?>();
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => nativeReply.future,
+      );
+      addTearDown(
+        () => binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
+      final result = showLiquidGlassAlert<int>(
+        context: pageContext(tester),
+        title: const Text('Upload now?'),
+        actions: const [LiquidGlassAlertAction(label: 'Upload', value: 1)],
+      );
+      await tester.pumpAndSettle();
+      expectKept(tester);
+      expect(find.text('Upload now?'), findsNothing);
+      nativeReply.complete(null);
+      await tester.pumpAndSettle();
+      expectIsolated(tester);
+      final route = ModalRoute.of(tester.element(find.text('Upload')))!;
+      expect(route.barrierColor, Colors.black.withValues(alpha: .2));
+      expect(route.barrierDismissible, isFalse);
+      // The page's stand-in still uses a surface. The rejected alert does
+      // not need a second platform view to display its own content.
+      expect(
+        find.ancestor(
+          of: find.text('Upload'),
+          matching: find.byType(LiquidGlassSurface),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('Upload'));
+      await tester.pumpAndSettle();
+      expect(await result, 1);
+      await tester.pump(const Duration(milliseconds: 400));
+      expectKept(tester);
+    },
+  );
+
+  testWidgets(
     'an isolating popup swaps native controls for stand-ins in one frame',
     (tester) async {
       final navigator = await pumpPage(tester);

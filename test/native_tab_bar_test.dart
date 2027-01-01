@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_adaptive_liquid_glass/flutter_adaptive_liquid_glass.dart';
@@ -34,6 +36,7 @@ final _ios = TargetPlatformVariant.only(TargetPlatform.iOS);
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  const symbols = MethodChannel('flutter_adaptive_liquid_glass/tab-symbol');
   final views = <int, Map<Object?, Object?>>{};
   final calls = <int, List<MethodCall>>{};
   late int last;
@@ -41,6 +44,10 @@ void main() {
   setUp(() {
     views.clear();
     calls.clear();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      symbols,
+      (call) async => call.method == 'missingTabSymbols' ? <String>[] : null,
+    );
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       (call) async {
@@ -69,6 +76,7 @@ void main() {
     );
   });
   tearDown(() {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(symbols, null);
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform_views,
       null,
@@ -97,6 +105,7 @@ void main() {
 
   Widget host({
     int selected = 0,
+    bool showLabels = true,
     ValueChanged<int>? onSelected,
     List<LiquidGlassTabItem> items = _items,
     LiquidGlassAction? action,
@@ -110,6 +119,7 @@ void main() {
           textDirection: direction,
           child: LiquidGlassTabBar(
             items: items,
+            showLabels: showLabels,
             selectedIndex: selected,
             onSelected: onSelected ?? (_) {},
             trailingAction: action,
@@ -137,6 +147,7 @@ void main() {
     final params = views[last]!;
     final tabs = [for (final tab in params['tabs'] as List) tab as Map];
     expect([for (final tab in tabs) tab['label']], ['Alpha', 'Beta', 'Gamma']);
+    expect(tabs.every((t) => t['showLabel'] == true), isTrue);
     // A symbol tab keeps its symbol when selected, ignoring selectedIcon.
     expect([tabs[1]['symbol'], tabs[1]['selectedSymbol']], ['star', 'star']);
     expect(tabs[1]['png'], isNull);
@@ -151,8 +162,103 @@ void main() {
     expect(params['glassOverflow'], NativeTabBar.glassOverflow);
     expect(params['suppressed'], isFalse);
     expect(params['popupOwner'], isFalse);
-    // A 72-point bar below a 20-point band for its glass.
+    // The glass extends into the upper 9pt, outside the 83pt controller.
+    expect(params['glassOverflow'], 9);
+    expect(action['enabled'], isTrue);
     expect(tester.getSize(find.byType(UiKitView)).height, 92);
+  }, variant: _ios);
+
+  testWidgets(
+    'switching icon-only tabs preserves their names, index and badge',
+    (tester) async {
+      final selected = <int>[];
+      Widget page(bool labels) => host(
+        showLabels: labels,
+        selected: 1,
+        onSelected: selected.add,
+        action: const LiquidGlassAction(id: 'search', label: 'Find'),
+      );
+      await tester.pumpWidget(page(true));
+      await tester.pumpAndSettle();
+      final original = last;
+      await tester.pumpWidget(page(false));
+      await send('tabSelected', 2);
+      await tester.pumpAndSettle();
+      expect(last, isNot(original));
+      expect(selected, isEmpty);
+      final hidden = last;
+      final payload = views[hidden]!;
+      final tabs = (payload['tabs'] as List).cast<Map>();
+      expect(tabs.map((tab) => tab['showLabel']), [false, false, false]);
+      expect(tabs.map((tab) => tab['label']), ['Alpha', 'Beta', 'Gamma']);
+      expect(tabs[1]['badge'], '3');
+      expect(payload['currentIndex'], 1);
+      expect((payload['action'] as Map)['enabled'], isFalse);
+      await send('actionPressed');
+      await send('tabSelected', 0);
+      await tester.pumpAndSettle();
+      expect(selected, [0]);
+      expect(sent(hidden, 'setSelectedIndex').last, 1);
+      await tester.pumpWidget(page(true));
+      await tester.pumpAndSettle();
+      expect(last, isNot(hidden));
+      expect(
+        (views[last]!['tabs'] as List).every((t) => t['showLabel']),
+        isTrue,
+      );
+      expect(selected, [0]);
+    },
+    variant: _ios,
+  );
+
+  testWidgets('UIKit titles More and the fifth destination stays reachable', (
+    tester,
+  ) async {
+    final selected = <int>[];
+    await tester.pumpWidget(
+      host(
+        showLabels: false,
+        items: const [
+          ..._items,
+          LiquidGlassTabItem(
+            label: 'Fourth',
+            icon: Icons.add,
+            sfSymbol: 'plus',
+          ),
+          LiquidGlassTabItem(
+            label: 'Fifth',
+            icon: Icons.list,
+            sfSymbol: 'list.bullet',
+          ),
+        ],
+        onSelected: selected.add,
+        action: LiquidGlassAction(
+          id: 'search',
+          label: 'Find',
+          onPressed: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final params = views[last]!;
+    final tabs = (params['tabs'] as List).cast<Map>();
+    expect(params['action'], isNull);
+    expect(tabs.map((tab) => tab['showLabel']), [
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(tabs.last['label'], 'More');
+    await send('tabSelected', 4);
+    await tester.pumpAndSettle();
+    expect(views[last]!['currentIndex'], 4);
+    expect(find.text('Fifth'), findsOneWidget);
+    expect(find.text('Find'), findsOneWidget);
+    await tester.tap(find.text('Fifth'));
+    await tester.pumpAndSettle();
+    expect(selected, [4]);
   }, variant: _ios);
 
   testWidgets('reports a user selection and ignores an index out of range', (
@@ -332,6 +438,93 @@ void main() {
     expect(last, id);
   }, variant: _ios);
 
+  Future<void> waitForBar(WidgetTester tester) async {
+    for (var i = 0; i < 50 && find.byType(UiKitView).evaluate().isEmpty; ++i) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.byType(UiKitView), findsOneWidget);
+  }
+
+  testWidgets('a missing symbol cannot leave a blank icon-only destination', (
+    tester,
+  ) async {
+    final queries = <MethodCall>[];
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(symbols, (
+      call,
+    ) async {
+      queries.add(call);
+      return ['new.symbol'];
+    });
+    Widget bar(int index) => host(
+      selected: index,
+      showLabels: false,
+      items: const [
+        LiquidGlassTabItem(label: 'News', icon: Icons.home, sfSymbol: 'house'),
+        LiquidGlassTabItem(
+          label: 'Saved',
+          icon: Icons.star_outline,
+          selectedIcon: Icons.star,
+          sfSymbol: 'new.symbol',
+          badge: '2',
+        ),
+      ],
+      action: LiquidGlassAction(
+        id: 'add',
+        label: 'Create',
+        icon: Icons.add,
+        sfSymbol: 'new.symbol',
+        onPressed: () {},
+      ),
+    );
+    await tester.pumpWidget(bar(1));
+    await waitForBar(tester);
+    final id = last;
+    final params = views[id]!;
+    final tabs = (params['tabs'] as List).cast<Map>();
+    expect(tabs.first['symbol'], 'house');
+    expect(tabs.first.containsKey('png'), isFalse);
+    expect(tabs.last['label'], 'Saved');
+    expect(tabs.last['showLabel'], isFalse);
+    expect(tabs.last['badge'], '2');
+    for (final item in [tabs.last, params['action'] as Map]) {
+      expect(item.containsKey('symbol'), isFalse);
+      expect(item.containsKey('selectedSymbol'), isFalse);
+      expect(item['png'], isA<Uint8List>());
+      expect(item['selectedPng'], isA<Uint8List>());
+    }
+    await tester.pumpWidget(bar(0));
+    await tester.pumpAndSettle();
+    expect(last, id);
+    expect(queries.single.method, 'missingTabSymbols');
+    expect(queries.single.arguments, ['house', 'new.symbol']);
+  }, variant: _ios);
+
+  testWidgets('a late symbol lookup cannot recreate a superseded bar', (
+    tester,
+  ) async {
+    final original = Completer<List<String>>();
+    var checks = 0;
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(symbols, (
+      call,
+    ) async {
+      if (++checks == 1) return original.future;
+      throw PlatformException(code: 'lookup_unavailable');
+    });
+    await tester.pumpWidget(host());
+    await tester.pumpWidget(host(items: _items.reversed.toList()));
+    await tester.pumpAndSettle();
+    final id = last;
+    final tabs = (views[id]!['tabs'] as List).cast<Map>();
+    expect(tabs.first['symbol'], 'gear');
+    original.complete(['gear']);
+    await tester.pumpAndSettle();
+    expect(checks, 2);
+    expect(views.keys, [id]);
+  }, variant: _ios);
+
   testWidgets('tabs and independent actions can use portable glyphs', (
     tester,
   ) async {
@@ -358,12 +551,7 @@ void main() {
         ],
       ),
     );
-    for (var i = 0; i < 50 && find.byType(UiKitView).evaluate().isEmpty; ++i) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
+    await waitForBar(tester);
     final tab = (views[last]!['tabs'] as List)[1] as Map;
     expect(tab['symbol'], isNull);
     // Both states are a square of the bar's 30-point icon size at the test
@@ -427,6 +615,9 @@ void main() {
       Rect? topBar,
       Rect? fold,
       String? horizontalSizeClass,
+      String? verticalSizeClass,
+      bool tablet = false,
+      EdgeInsets? windowMargins,
     }) async {
       await binding.defaultBinaryMessenger.handlePlatformMessage(
         channel.name,
@@ -435,6 +626,14 @@ void main() {
           'height': size.height,
           'verticalBarEdge': edge,
           'horizontalSizeClass': ?horizontalSizeClass,
+          'verticalSizeClass': ?verticalSizeClass,
+          if (tablet || windowMargins != null)
+            'windowControlMargins': {
+              'left': windowMargins?.left ?? 20,
+              'top': windowMargins?.top ?? 0,
+              'right': windowMargins?.right ?? 20,
+              'bottom': windowMargins?.bottom ?? 0,
+            },
           if (topBar != null)
             'topBarFrame': {
               'x': topBar.left,
@@ -468,6 +667,350 @@ void main() {
       ),
       home: LiquidGlassTheme(data: const _NativeTheme(), child: page),
     );
+
+    const five = [
+      ..._items,
+      LiquidGlassTabItem(
+        label: 'News',
+        icon: Icons.newspaper,
+        sfSymbol: 'newspaper',
+      ),
+      LiquidGlassTabItem(label: 'Books', icon: Icons.book, sfSymbol: 'book'),
+    ];
+
+    testWidgets('capacity follows both window traits and the bar edge', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final calls = <String>[];
+      final bar = LiquidGlassTabBar(
+        items: five,
+        selectedIndex: 4,
+        showLabels: false,
+        onSelected: (i) => calls.add('$i'),
+        trailingAction: LiquidGlassAction(
+          id: 'search',
+          label: 'Find',
+          onPressed: () => calls.add('search'),
+        ),
+      );
+      final page = Scaffold(bottomNavigationBar: bar);
+      for (final (size, edge, horizontal, vertical, direct) in const [
+        (Size(912, 420), null, 'regular', 'compact', false),
+        (Size(669, 951), null, 'regular', 'regular', true),
+        (Size(561, 1055), null, 'compact', 'regular', false),
+        (Size(834, 1210), null, 'regular', 'regular', true),
+        (Size(678, 466), 'leading', 'compact', 'compact', false),
+        (Size(466, 678), 'trailing', 'compact', 'regular', true),
+        (Size(951, 669), 'trailing', 'regular', 'regular', true),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          scoped(
+            page,
+            EdgeInsets.only(
+              left: edge == 'leading' ? 84 : 0,
+              right: edge == 'trailing' ? 84 : 0,
+            ),
+          ),
+        );
+        await measure(
+          tester,
+          size,
+          edge,
+          horizontalSizeClass: horizontal,
+          verticalSizeClass: vertical,
+        );
+        final live = tester.widget<UiKitView>(nativeBar).creationParams! as Map;
+        expect(live['currentIndex'], 4);
+        final tabs = (live['tabs'] as List).cast<Map>();
+        expect(tabs, hasLength(5));
+        expect(tabs.first['showLabel'], edge != null);
+        expect(tabs.last['label'], direct ? 'Books' : 'More');
+        expect(tabs.last['showLabel'], edge != null || !direct);
+        expect(live.containsKey('action'), direct);
+        if (direct) {
+          expect((live['action'] as Map)['label'], 'Find');
+          await send('actionPressed');
+          await send('tabSelected', 4);
+          expect(calls, ['search', '4']);
+          calls.clear();
+        } else {
+          await send('tabSelected', 4);
+          await tester.pumpAndSettle();
+          expect(find.text('Books'), findsOneWidget);
+          expect(find.text('Find'), findsOneWidget);
+          await tester.tap(find.text('Find'));
+          await tester.pumpAndSettle();
+          expect(calls, ['search']);
+          calls.clear();
+        }
+        expect(find.byType(FallbackSelectionTrack), findsNothing);
+      }
+    }, variant: _ios);
+
+    testWidgets('window controls clear the correct physical navigation tray', (
+      tester,
+    ) async {
+      const size = Size(375, 787);
+      const padding = EdgeInsets.symmetric(vertical: 10);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final bar = LiquidGlassNavigationBar(
+        title: 'Shelf',
+        leading: [
+          LiquidGlassAction(
+            id: 'back',
+            label: 'Back',
+            sfSymbol: 'chevron.left',
+            onPressed: () {},
+          ),
+        ],
+        actions: [
+          LiquidGlassAction(
+            id: 'edit',
+            label: 'Edit',
+            sfSymbol: 'pencil',
+            onPressed: () {},
+          ),
+        ],
+      );
+      for (final rtl in [false, true]) {
+        await tester.pumpWidget(
+          scoped(
+            Directionality(
+              textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+              child: Scaffold(appBar: bar),
+            ),
+            padding,
+          ),
+        );
+        for (final left in [true, false]) {
+          await measure(
+            tester,
+            size,
+            null,
+            windowMargins: EdgeInsets.fromLTRB(
+              left ? 66 : 16,
+              10,
+              left ? 16 : 66,
+              10,
+            ),
+          );
+          final trays = find.byType(UiKitView);
+          expect(trays, findsNWidgets(2));
+          final start = tester.getRect(rtl ? trays.last : trays.first);
+          final end = tester.getRect(rtl ? trays.first : trays.last);
+          expect(start.center, Offset(left ? 100 : 32, 32));
+          expect(end.center, Offset(size.width - (left ? 32 : 100), 32));
+          final heading = tester.getRect(find.text('Shelf'));
+          expect(heading.center, const Offset(187.5, 32));
+          expect(heading.left, greaterThan(start.right));
+          expect(heading.right, lessThan(end.left));
+        }
+      }
+    }, variant: _ios);
+
+    testWidgets('iPad top controls and page follow UIKit content height', (
+      tester,
+    ) async {
+      const size = Size(834, 1210);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      final calls = <String>[];
+      final page = LiquidGlassAdaptiveTabScaffold(
+        appBar: LiquidGlassNavigationBar(
+          title: '',
+          leading: [
+            LiquidGlassAction(
+              id: 'back',
+              label: 'Back',
+              sfSymbol: 'chevron.left',
+              onPressed: () => calls.add('back'),
+            ),
+          ],
+          actions: [
+            LiquidGlassAction(
+              id: 'edit',
+              label: 'Edit',
+              sfSymbol: 'pencil',
+              onPressed: () => calls.add('edit'),
+            ),
+          ],
+        ),
+        body: const SizedBox.expand(key: ValueKey('content')),
+        tabBar: LiquidGlassTabBar(
+          items: five,
+          selectedIndex: 2,
+          showLabels: false,
+          onSelected: (index) => calls.add('$index'),
+        ),
+      );
+      await tester.pumpWidget(scoped(page, const EdgeInsets.only(top: 32)));
+      await measure(
+        tester,
+        size,
+        null,
+        horizontalSizeClass: 'regular',
+        verticalSizeClass: 'regular',
+        tablet: true,
+      );
+      expect(find.byType(UiKitView), findsOneWidget);
+      expect(find.byType(LiquidGlassNavigationBar), findsNothing);
+      final id = last;
+      final params = views[id]!;
+      expect(params['top'], isTrue);
+      expect(params['glassOverflow'], 0);
+      expect(params['verticalOnLeft'], isNull);
+      expect((params['leadingBarActions'] as List).single['id'], 'back');
+      expect((params['barActions'] as List).single['id'], 'edit');
+      expect((params['tabs'] as List).first['showLabel'], isFalse);
+      for (final (height, bottom) in [
+        (44.0, 76.0),
+        (double.nan, 76.0),
+        (-1.0, 76.0),
+        (45.0, 77.0),
+        (64.0, 96.0),
+      ]) {
+        await send('topBarHeight', height);
+        await tester.pumpAndSettle();
+        expect(last, id);
+        expect(tester.getRect(nativeBar).bottom, bottom);
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
+          bottom,
+        );
+      }
+      await send('barAction', {'id': 'edit'});
+      await send('tabSelected', 1);
+      await send('barAction', {'id': 'back'});
+      expect(calls, ['edit', '1', 'back']);
+    }, variant: _ios);
+
+    testWidgets('the adaptive iPad row leaves the heading and editor intact', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const small = Size(561, 1055), full = Size(834, 1210);
+      const padding = EdgeInsets.only(top: 32, bottom: 20);
+      final page = LiquidGlassAdaptiveTabScaffold(
+        appBar: const LiquidGlassNavigationBar(title: 'Shelf'),
+        body: const TextField(),
+        tabBar: LiquidGlassTabBar(
+          items: five,
+          selectedIndex: 3,
+          showLabels: false,
+          onSelected: (_) {},
+          trailingAction: LiquidGlassAction(
+            id: 'search',
+            label: 'Find',
+            onPressed: () {},
+          ),
+        ),
+      );
+      Future<void> resize(Size size, {bool tablet = true}) async {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(scoped(page, padding));
+        await measure(
+          tester,
+          size,
+          null,
+          horizontalSizeClass: size == small ? 'compact' : 'regular',
+          verticalSizeClass: 'regular',
+          tablet: tablet,
+        );
+      }
+
+      await resize(small);
+      expect(tester.getRect(nativeBar).bottom, small.height);
+      await tester.enterText(find.byType(TextField), 'Reading list');
+      final field = tester.state(find.byType(EditableText));
+      await send('tabSelected', 4);
+      await tester.pumpAndSettle();
+      expect(find.text('Find'), findsOneWidget);
+      await resize(full);
+      expect(find.text('Find'), findsNothing);
+      expect(tester.getRect(nativeBar), const Rect.fromLTWH(0, 0, 834, 96));
+      final heading = tester.getRect(find.text('Shelf'));
+      expect(heading.top, greaterThanOrEqualTo(96));
+      expect(tester.getRect(find.byType(TextField)).top, 160);
+      expect(views[last]!['currentIndex'], 3);
+      expect(views[last]!['action'], isNotNull);
+      expect(tester.state(find.byType(EditableText)), same(field));
+      expect(find.text('Reading list'), findsOneWidget);
+      // The keyboard hides a bottom row, never the top tabs or the heading.
+      final id = last;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 340);
+      await tester.pumpAndSettle();
+      expect(last, id);
+      expect(tester.getRect(nativeBar), const Rect.fromLTWH(0, 0, 834, 96));
+      expect(tester.getRect(find.text('Shelf')), heading);
+      await resize(small);
+      expect(nativeBar, findsNothing);
+      expect(find.text('Reading list'), findsOneWidget);
+      await resize(full);
+      expect(tester.getRect(nativeBar).top, 0);
+      expect(tester.state(find.byType(EditableText)), same(field));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      // A regular-height, regular-width phone still uses the bottom edge.
+      await resize(full, tablet: false);
+      expect(tester.getRect(nativeBar).bottom, full.height);
+      expect(views[last]!['action'], isNotNull);
+      await resize(small);
+      expect(tester.getRect(nativeBar).bottom, small.height);
+      expect(views[last]!['action'], isNull);
+      expect(tester.state(find.byType(EditableText)), same(field));
+      expect(tester.takeException(), isNull);
+    }, variant: _ios);
+
+    testWidgets('vertical placement restores system titles and closes More', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const size = Size(466, 678);
+      tester.view.physicalSize = size;
+      final selected = <int>[];
+      final page = LiquidGlassAdaptiveTabScaffold(
+        body: const Text('Page'),
+        tabBar: LiquidGlassTabBar(
+          items: five,
+          showLabels: false,
+          selectedIndex: 1,
+          onSelected: selected.add,
+          trailingAction: LiquidGlassAction(
+            id: 'search',
+            label: 'Find',
+            onPressed: () {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(scoped(page, const EdgeInsets.only(bottom: 34)));
+      await measure(tester, size, null);
+      await send('tabSelected', 4);
+      await tester.pumpAndSettle();
+      expect(find.text('Books'), findsOneWidget);
+      await tester.pumpWidget(
+        scoped(page, const EdgeInsets.only(right: 84, bottom: 34)),
+      );
+      await measure(tester, size, 'trailing', horizontalSizeClass: 'compact');
+      expect(find.text('Books'), findsNothing);
+      expect(find.byType(FallbackSelectionTrack), findsNothing);
+      expect(nativeBar, findsOneWidget);
+      final live = tester.widget<UiKitView>(nativeBar).creationParams! as Map;
+      expect(live['currentIndex'], 1);
+      expect(live['verticalOnLeft'], isFalse);
+      final tabs = (live['tabs'] as List).cast<Map>();
+      expect(tabs.every((tab) => tab['showLabel'] == true), isTrue);
+      expect(tabs.last['label'], 'Books');
+      expect((live['action'] as Map)['label'], 'Find');
+      expect(selected, isEmpty);
+    }, variant: _ios);
 
     testWidgets(
       'a host that disables vertical bars gets one shared status row',
@@ -798,7 +1341,7 @@ void main() {
           );
           expect(tester.getSize(find.byKey(bodyKey)).width, 669);
           expect(views[last]!['currentIndex'], 2);
-          expect(views[last]!['glassOverflow'], 20);
+          expect(views[last]!['glassOverflow'], NativeTabBar.glassOverflow);
           expect(views[last]!.containsKey('verticalOnLeft'), isFalse);
           expect(tester.state(find.byType(EditableText)), same(editor));
           expect(find.text('Keep my draft'), findsOneWidget);

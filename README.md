@@ -9,23 +9,24 @@ imports use `flutter_adaptive_liquid_glass`, following Dart's
 [package naming rules](https://dart.dev/tools/pub/pubspec#name); hyphens are not
 valid in a pubspec package name.
 
-**0.12.0** keeps edits and scroll positions intact when glass changes, adds
-Android material quality controls, and uses UIKit's native vertical and
-horizontal [iPhone Duo bars](#iphone-duo).
-See [upgrading from 0.11.x](#upgrading-from-011x), the
-[release notes](doc/release-0.12.0.md) and [changelog](CHANGELOG.md).
-
-**Unreleased source changes:** [tab labels, search and More](#tab-labels-search-and-more),
-[iPad placement](#ipad-windows) and [system confirmations](#alerts-and-action-sheets).
-Rebuild the iOS app after updating the plugin. **Outside taps now leave an
-ordinary alert open by default.** Pass `barrierDismissible: true` to restore
-the previous behavior. These changes are absent from the published 0.12.0.
+**0.13.0** adds [icon-only tabs and More](#tab-labels-search-and-more),
+[adaptive iPad placement](#ipad-windows) and
+[system confirmations](#alerts-and-action-sheets) on iOS 26+.
+**Outside taps now leave an ordinary alert open by default.**
+Pass `barrierDismissible: true` to restore the previous behavior.
+See [upgrading from 0.12.x](#upgrading-from-012x), the
+[release notes](doc/release-0.13.0.md) and [changelog](CHANGELOG.md).
 
 [Setup](#usage) · [Components](#component-catalog) · [Rendering policy](#rendering-policy) ·
 [Window geometry](#window-geometry) · [Known limitations](#known-limitations)
 
 <details>
 <summary>Earlier release highlights</summary>
+
+Version **0.12.0** preserves edits and scroll positions when glass changes,
+adds Android material quality controls and uses UIKit's native vertical and
+horizontal [iPhone Duo bars](#iphone-duo).
+See the [0.12.0 release notes](doc/release-0.12.0.md).
 
 Version **0.11.0** adds `LiquidGlassButton.expand` for full-width primary calls
 to action and `LiquidGlassButtonSize.small` for compact 34-point glass capsules
@@ -135,7 +136,7 @@ Or add the version to your app's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_adaptive_liquid_glass: ^0.12.0
+  flutter_adaptive_liquid_glass: ^0.13.0
 ```
 
 Requires Flutter 3.41.2 or later and Dart 3.11 or later. Supported platforms are
@@ -152,10 +153,18 @@ production dependency besides the Flutter SDK: every native control, including
 the tab bar, the segmented control and icon buttons, is a package-owned UIKit
 bridge. It does not require a global toolchain upgrade.
 
+### Upgrading from 0.12.x
+
+Change the constraint to `^0.13.0`, run `flutter pub get`, and fully rebuild
+the iOS app. Check any `showLiquidGlassAlert` calls that rely on outside
+dismissal. Action sheets are now centered. Use `showLiquidGlassSheet` for
+bottom content. Tab labels stay visible by default; keep a `Navigator` above
+the bar for the More page. See the [upgrade guide](doc/release-0.13.0.md).
+
 ### Upgrading from 0.11.x
 
-Change the constraint to `^0.12.0`, run `flutter pub get`, and fully rebuild
-Android and iOS. Android now registers a plugin and enables backdrop blur by
+Follow the 0.12.x upgrade steps above and rebuild Android too.
+Android now registers a plugin and enables backdrop blur by
 default. Use `blurSigma: 0` to keep solid fallback fills and ordinary shadows.
 If your app exhaustively switches on `LiquidGlassButtonSize`, handle `bar` as
 well as `regular` and `small`. See the [migration examples](doc/release-0.12.0.md).
@@ -314,7 +323,7 @@ MaterialApp(
 );
 ```
 
-In the current source, alerts, sheets, popovers and Flutter menus can resolve
+In 0.13.0, alerts, sheets, popovers and Flutter menus can resolve
 their own default labels without a framework Material delegate. Search and
 pickers still need that delegate. The bridge is a deprecated migration aid.
 It cannot convert types: `LiquidGlassAppearance.mode` takes the framework

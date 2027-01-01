@@ -1,4 +1,4 @@
-## Unreleased
+## 0.13.0
 
 - **Behavior change:** tapping outside `showLiquidGlassAlert` now keeps an
   ordinary alert open. Pass `barrierDismissible: true` for the previous
@@ -25,7 +25,10 @@
   taps finish the lift animation without delaying the selection callback.
 - Alerts, sheets, popovers and Flutter menus can resolve default labels
   without a Material localization delegate. Search and pickers still require
-  one. Rebuild the iOS app to install the updated plugin.
+  one.
+- **Upgrading from 0.12.x:** use `^0.13.0`, run `flutter pub get` and rebuild
+  the iOS app. See the [upgrade guide](doc/release-0.13.0.md) for alert
+  dismissal, tab placement and the existing native menu timing limitation.
 
 ## 0.12.0
 

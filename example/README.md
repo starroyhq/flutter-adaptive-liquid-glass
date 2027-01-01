@@ -1,11 +1,10 @@
 # flutter_adaptive_liquid_glass_example
 
 Standalone iOS/Android showcase for `flutter_adaptive_liquid_glass`. Its dependency
-uses `path: ../`, resolving to the surrounding package checkout. This example
-includes unreleased changes to tab labels, iPad layout and alerts. Rebuild the
-iOS app when updating the plugin. Published 0.12.0 has the earlier controls.
-See the
-[upgrade notes](../doc/release-0.12.0.md) and
+uses `path: ../`, resolving to the surrounding package checkout. Version
+0.13.0 demonstrates icon-only tabs, adaptive iPad layout and system alerts.
+Rebuild the iOS app when updating the plugin. See the
+[upgrade notes](../doc/release-0.13.0.md) and
 [window geometry guide](../README.md#window-geometry).
 
 Development and the pinned CI jobs use Flutter 3.41.9 / Dart 3.11.5; CI also

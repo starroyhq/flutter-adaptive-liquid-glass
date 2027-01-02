@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // Apply Flutter after the Android plugin.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -13,10 +12,6 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
     defaultConfig {
@@ -41,4 +36,13 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    constraints {
+        // Flutter 3.41's integration_test requests Espresso 3.2. Its core and
+        // idling-resource share a namespace, which AGP 9 rejects. Match 3.50
+        // when that test dependency is present.
+        implementation("androidx.test.espresso:espresso-core:3.3.0")
+    }
 }

@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -11,6 +14,19 @@ void main() {
   testWidgets(
     'material changes preserve a focused field without an external controller',
     (tester) async {
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      double? androidSigma;
+      if (android) {
+        const channel = MethodChannel(
+          'flutter_adaptive_liquid_glass/capabilities',
+        );
+        final capabilities = await channel.invokeMapMethod<String, bool>(
+          'getCapabilities',
+        );
+        expect(capabilities?['supportsBackdropFilter'], isTrue);
+        expect(capabilities?['isLowEndDevice'], isA<bool>());
+        androidSigma = capabilities!['isLowEndDevice']! ? 10 : 20;
+      }
       var opaque = false;
       late StateSetter change;
       await tester.pumpWidget(
@@ -39,12 +55,20 @@ void main() {
       for (final reduce in [false, true, false]) {
         change(() => opaque = reduce);
         await tester.pumpAndSettle();
-        if (defaultTargetPlatform == TargetPlatform.android) {
-          // Exercise the actual Android capability channel without an override.
+        if (androidSigma != null) {
           expect(
             find.byType(BackdropFilter),
             reduce ? findsNothing : findsOneWidget,
           );
+          if (!reduce) {
+            final blur = tester.widget<BackdropFilter>(
+              find.byType(BackdropFilter),
+            );
+            expect(
+              blur.filter,
+              ui.ImageFilter.blur(sigmaX: androidSigma, sigmaY: androidSigma),
+            );
+          }
         } else if (liquidGlassNativeAvailable) {
           expect(
             find.byType(UiKitView),

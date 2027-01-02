@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 /// A tab, or the trailing action, of the native tab bar. Internal; not
 /// exported by flutter_adaptive_liquid_glass.dart.

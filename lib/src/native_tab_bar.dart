@@ -3,10 +3,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'actions.dart';
+import 'appearance.dart';
 import 'feedback.dart';
 import 'menu_data.dart';
 import 'native_icon_raster.dart';
@@ -367,7 +368,7 @@ class _NativeTabBarState extends State<NativeTabBar> {
     if (tabs == null || (widget.action != null && action == null)) {
       return SizedBox(width: width, height: height);
     }
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = nativeDarkAppearance(context);
     final rtl = Directionality.of(context) == TextDirection.rtl;
     return SizedBox(
       width: width,

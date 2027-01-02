@@ -2,7 +2,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 final Map<String, Uint8List?> _pngCache = {};
 
@@ -44,7 +44,7 @@ Future<Uint8List?> nativeIconPng(
         text: String.fromCharCode(icon.codePoint),
         style: TextStyle(
           inherit: false,
-          color: Colors.white,
+          color: const Color(0xFFFFFFFF),
           fontSize: glyphSize,
           fontFamily: icon.fontFamily,
           package: icon.fontPackage,

@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import 'appearance.dart';
 import 'native_visibility.dart';
 
 /// Passive UIKit status views. Flutter owns the sole accessibility node.
@@ -63,7 +64,7 @@ class _NativeStatusState extends State<NativeStatus> {
       'height': widget.height,
       'color': widget.color?.toARGB32(),
       'trackColor': widget.trackColor?.toARGB32(),
-      'dark': Theme.of(context).brightness == Brightness.dark,
+      'dark': nativeDarkAppearance(context),
       'rtl': Directionality.of(context) == TextDirection.rtl,
       'popupOwner': popupOwner,
       'suppressed': suppressed,

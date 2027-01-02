@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import 'appearance.dart';
 import 'feedback.dart';
 import 'native_visibility.dart';
 
@@ -134,7 +135,7 @@ class _NativeValueControlState extends State<NativeValueControl>
     'semanticLabel': widget.semanticLabel,
     'semanticValue': widget.semanticValue,
     'rtl': Directionality.of(context) == TextDirection.rtl,
-    'dark': Theme.of(context).brightness == Brightness.dark,
+    'dark': nativeDarkAppearance(context),
     'popupOwner': _popupOwner(),
     'suppressed': _routeSuppressed(),
   };

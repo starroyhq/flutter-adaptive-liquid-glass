@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import 'appearance.dart';
 import 'feedback.dart';
 import 'native_visibility.dart';
 
@@ -177,7 +178,7 @@ class _NativePickerState extends State<NativePicker>
     }
     final configuration = <String, Object?>{
       ...widget.configuration,
-      'dark': Theme.of(context).brightness == Brightness.dark,
+      'dark': nativeDarkAppearance(context),
       'rtl': Directionality.of(context) == TextDirection.rtl,
       'suppressed': suppressed,
       'popupOwner': popupOwner,

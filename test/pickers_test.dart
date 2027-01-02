@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show PlatformViewLayer;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -838,7 +839,66 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
+  Widget staticPicker(String kind) => Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(
+      child: NativePicker(
+        kind: kind,
+        height: 48,
+        width: 48,
+        configuration: const {'value': 1, 'enabled': true},
+        onChanged: _ignorePickerValue,
+      ),
+    ),
+  );
+
+  testWidgets(
+    'inactive and disposed pickers do not request another frame',
+    (tester) async {
+      final binding = tester.binding;
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      _PickerBridgeHarness(tester, 'date');
+      await tester.pumpWidget(staticPicker('date'));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(tester.layers.whereType<PlatformViewLayer>(), hasLength(1));
+      expect(binding.hasScheduledFrame, isFalse);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(staticPicker('date'));
+      // Remove this new picker before its first platform layer is painted.
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(binding.hasScheduledFrame, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
   for (final kind in ['date', 'color']) {
+    testWidgets(
+      'native $kind resubmits a missed first frame without recreating the picker',
+      (tester) async {
+        final bridge = _PickerBridgeHarness(tester, kind);
+        await tester.pumpWidget(staticPicker(kind));
+        // Finish the first paint with the platform layer but omit composition.
+        await tester.pump(Duration.zero, EnginePhase.paint);
+        final first = tester.layers.whereType<PlatformViewLayer>().single;
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        final writes = bridge.calls.length;
+        await tester.pump();
+        expect(
+          tester.layers.whereType<PlatformViewLayer>().single.viewId,
+          first.viewId,
+        );
+        expect(bridge.calls, hasLength(writes));
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
     testWidgets(
       'native $kind keeps pending changes through label rename and theme updates',
       (tester) async {

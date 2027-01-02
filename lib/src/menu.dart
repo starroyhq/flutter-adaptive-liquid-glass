@@ -21,6 +21,8 @@ int _nextNativeRequest = 0;
 ///
 /// Native mode uses a UIKit menu on iOS with the caller's
 /// current text focus intact. UIKit controls the menu layout and placement.
+/// The future returns a selection as soon as UIKit commits the action, which
+/// can be before the menu's dismissal animation ends.
 /// Other modes use an anchored Flutter menu without moving keyboard focus.
 /// A dismissal or an anchor that is no longer visible returns null.
 Future<T?> showLiquidGlassMenu<T extends Object>({
@@ -143,7 +145,12 @@ class LiquidGlassMenuButton<T extends Object> extends StatefulWidget {
        assert(width > 0 && width.isFinite);
 
   final List<LiquidGlassMenuItem<T>> items;
+
+  /// Called once for an enabled leaf. Native menus report the choice when
+  /// UIKit commits it, so a following action can use the updated value.
   final ValueChanged<T>? onSelected;
+
+  /// Called when the menu closes without a selection.
   final VoidCallback? onCanceled;
   final String? label;
 

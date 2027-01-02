@@ -880,7 +880,6 @@ private final class AdaptiveGlassMenuButton: AdaptiveGlassCapsuleButton {
   private final class Presentation {
     let configuration: UIContextMenuConfiguration
     let revision: Int
-    var selection: Int?
 
     init(configuration: UIContextMenuConfiguration, revision: Int) {
       self.configuration = configuration
@@ -907,9 +906,11 @@ private final class AdaptiveGlassMenuButton: AdaptiveGlassCapsuleButton {
       return
     }
     menu = AdaptiveLiquidGlassMenu.make(items: items) { [weak self] itemID in
-      guard let current = self?.presentation, current.revision == revision,
-            current.selection == nil else { return }
-      current.selection = itemID
+      guard let self, self.presentation?.revision == revision else { return }
+      // Another control (e.g. Save) can be tapped before dismissal completes.
+      // Consume the presentation first: the callback may rebuild or navigate.
+      self.presentation = nil
+      self.onMenuResult?(revision, itemID)
     }
     showsMenuAsPrimaryAction = true
     preferredMenuElementOrder = .fixed
@@ -949,7 +950,7 @@ private final class AdaptiveGlassMenuButton: AdaptiveGlassCapsuleButton {
     let finish = { [weak self] in
       guard let self, self.presentation === current else { return }
       self.presentation = nil
-      self.onMenuResult?(current.revision, current.selection)
+      self.onMenuResult?(current.revision, nil)
     }
     if let animator {
       animator.addCompletion(finish)

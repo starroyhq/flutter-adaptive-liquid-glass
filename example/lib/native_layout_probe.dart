@@ -132,6 +132,7 @@ class _NativeLayoutProbePageState extends State<NativeLayoutProbePage> {
               label: 'Menu',
               // This probe exercises a Flutter popup over native views.
               builder: (context, open) => LiquidGlassButton(
+                id: 'layout-menu',
                 label: 'Menu',
                 icon: Icons.more_horiz,
                 sfSymbol: 'ellipsis',

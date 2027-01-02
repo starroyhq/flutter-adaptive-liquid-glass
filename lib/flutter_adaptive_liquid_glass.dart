@@ -7,7 +7,7 @@ export 'src/material_capabilities.dart'
         LiquidGlassMaterialCapabilities,
         LiquidGlassMaterialCapabilitiesScope,
         LiquidGlassMaterialQuality;
-export 'src/appearance.dart';
+export 'src/appearance.dart' show LiquidGlassAppearance;
 export 'src/surface.dart';
 export 'src/controls.dart';
 export 'src/actions.dart';

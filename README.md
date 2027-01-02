@@ -9,13 +9,18 @@ imports use `flutter_adaptive_liquid_glass`, following Dart's
 [package naming rules](https://dart.dev/tools/pub/pubspec#name); hyphens are not
 valid in a pubspec package name.
 
-**0.13.0** adds [icon-only tabs and More](#tab-labels-search-and-more),
+**0.13.1** fixes a race when saving immediately after a native menu selection
+and helps native pickers appear if Flutter loses their first frame. It also
+removes the Android plugin's Kotlin Gradle plugin requirement.
+See [upgrading from 0.13.0](#upgrading-from-0130) and the [changelog][changelog].
+
+**0.13.0** added [icon-only tabs and More](#tab-labels-search-and-more),
 [adaptive iPad placement](#ipad-windows) and
 [system confirmations](#alerts-and-action-sheets) on iOS 26+.
 **Outside taps now leave an ordinary alert open by default.**
 Pass `barrierDismissible: true` to restore the previous behavior.
-See [upgrading from 0.12.x](#upgrading-from-012x), the
-[release notes](doc/release-0.13.0.md) and [changelog](CHANGELOG.md).
+See [upgrading from 0.12.x](#upgrading-from-012x) and the
+[0.13.0 release notes][release-0.13.0].
 
 [Setup](#usage) · [Components](#component-catalog) · [Rendering policy](#rendering-policy) ·
 [Window geometry](#window-geometry) · [Known limitations](#known-limitations)
@@ -26,33 +31,33 @@ See [upgrading from 0.12.x](#upgrading-from-012x), the
 Version **0.12.0** preserves edits and scroll positions when glass changes,
 adds Android material quality controls and uses UIKit's native vertical and
 horizontal [iPhone Duo bars](#iphone-duo).
-See the [0.12.0 release notes](doc/release-0.12.0.md).
+See the [0.12.0 release notes][release-0.12.0].
 
 Version **0.11.0** adds `LiquidGlassButton.expand` for full-width primary calls
 to action and `LiquidGlassButtonSize.small` for compact 34-point glass capsules
 that preserve a 44-point touch target. See the
-[0.11.0 release notes](doc/release-0.11.0.md).
+[0.11.0 release notes][release-0.11.0].
 
 Version **0.10.0** uses flat, outlined Flutter surfaces on fallback paths and
 adds custom native menu triggers and programmatic menus. See the
-[0.10.0 release notes](doc/release-0.10.0.md).
+[0.10.0 release notes][release-0.10.0].
 
 Version **0.9.2** keeps the loading indicator inset on prominent icon buttons.
-See the [0.9.2 release notes](doc/release-0.9.2.md).
+See the [0.9.2 release notes][release-0.9.2].
 
 Version **0.9.1** applies the theme's foreground to prominent glass buttons
 on iOS. You can also set `foregroundColor` on an individual button. See the
-[0.9.1 release notes](doc/release-0.9.1.md).
+[0.9.1 release notes][release-0.9.1].
 
 Version **0.9.0** uses UIKit's glass styles for standalone buttons, native
 menus, and grouped navigation bar actions. See the
-[0.9.0 release notes](doc/release-0.9.0.md).
+[0.9.0 release notes][release-0.9.0].
 
 Version **0.8.0** adds an opt-in window geometry scope for adaptive layouts.
 Read UIKit size classes and the recommended vertical-bar edge on supported iOS
 windows, account for iPad window controls, and use Flutter display features
 for layout around folds and hinges. See [Window geometry](#window-geometry)
-and the [0.8.0 release notes](doc/release-0.8.0.md).
+and the [0.8.0 release notes][release-0.8.0].
 
 Version **0.7.0** keeps the page's native glass on screen, under the barrier,
 while one of the package's alerts, sheets, popovers or menus is open. Under
@@ -60,14 +65,14 @@ other popups, such as Material sheets and dialogs, the page's native controls
 draw their Flutter rendering in place instead of leaving gaps. The new
 `LiquidGlassOverlayGuard` protects Flutter overlay content that crosses outside
 a package popup and overlaps native views. See the
-[0.7.0 release notes](doc/release-0.7.0.md) and the
+[0.7.0 release notes][release-0.7.0] and the
 [upgrade notes](#upgrading-from-06x).
 
 The **0.6.1** patch makes a drag on the native slider keep the point where the
 finger pressed the thumb. It introduced a temporary vertical-bar workaround
 (superseded by [0.12.0](#iphone-duo)) and in debug builds prints
 why a native control draws its Flutter rendering. See the
-[0.6.1 release notes](doc/release-0.6.1.md) and the
+[0.6.1 release notes][release-0.6.1] and the
 [upgrade notes](#upgrading-from-060-to-061).
 
 Version **0.6.0** drops the `native_liquid_glass` dependency, so the Flutter SDK
@@ -76,18 +81,18 @@ CocoaPods. The native tab bar, segmented control and icon-only buttons are now
 package-owned UIKit bridges; native controls update in place, follow Flutter's
 `Directionality` and fix several look and behaviour issues. It adds
 `LiquidGlassTheme.maybeOf`, a popover `barrierColor` and replaceable color-sheet
-text. See the [0.6.0 release notes](doc/release-0.6.0.md) and the
+text. See the [0.6.0 release notes][release-0.6.0] and the
 [upgrade notes](#upgrading-from-05x).
 
 The **0.5.2** patch sizes native SF Symbols like the fallback's Material
 icons, keeps a covered sheet's material under an alert, lets the native
 segmented control span its width and draws fallback thumbs white. See the
-[0.5.2 release notes](doc/release-0.5.2.md).
+[0.5.2 release notes][release-0.5.2].
 
 The **0.5.1** patch lets an action in a button group, a toolbar or the leading
 capsule of an action bar show its label after its icon
 (`LiquidGlassAction.showLabel`). See the
-[0.5.1 release notes](doc/release-0.5.1.md).
+[0.5.1 release notes][release-0.5.1].
 
 Version **0.5.0** adds controls for status-heavy apps: a button `detail`, a
 coloured `iconColor`/`iconSize` mark and a `menuIndicator`; the iOS 26 scroll
@@ -95,34 +100,34 @@ edge effect for Flutter scrollables (`LiquidGlassScrollEdgeEffect`); a navigatio
 bar `subtitle`; a tab bar `trailingAction` such as search; and a search field that
 docks at the bottom (`LiquidGlassSearchScaffold.searchPlacement`). Native capsule
 titles end with an ellipsis, and alerts and sheets dim the page more deeply in a
-dark theme. See the [0.5.0 release notes](doc/release-0.5.0.md).
+dark theme. See the [0.5.0 release notes][release-0.5.0].
 
 Version **0.4.0** draws the native `LiquidGlassSurface` material with a
 package-owned UIKit view, so a sheet no longer ends short of its content or misses
 its glass on first layout. It adds content-sized sheets
 (`showLiquidGlassSheet(fitContent: true)`), the `LiquidGlassActionBar` action row
 and an optional button `id`, and draws a disabled `prominent` button like any
-other disabled button. See the [0.4.0 release notes](doc/release-0.4.0.md) and the
-[native surface validation](doc/native-surface-validation.md).
+other disabled button. See the [0.4.0 release notes][release-0.4.0] and the
+[native surface validation][surface-validation].
 
 Version **0.3.0** refines alert/action-sheet layouts, native content clipping,
 fallback calendar and slider behavior, and out-of-range handling. Menus and
 popovers gain opt-in `fitContent` sizing. Native action sheets no longer slide
 through the bottom safe area, keeping the cancel group's glass full height.
-See the [0.3.0 release notes](doc/release-0.3.0.md) for changes and validation scope.
+See the [0.3.0 release notes][release-0.3.0] for changes and validation scope.
 
 Version **0.2.0** expands the package to 21 UI capabilities, with package-owned
 frosted fallbacks, optional long-press actions and configurable interaction feedback.
-See the [release notes](doc/release-0.2.0.md) and
+See the [release notes][release-0.2.0] and
 [upgrade notes](#upgrading-from-011). The
-[release validation record](doc/release-validation.md) separates native system-input
+[release validation record][release-validation] separates native system-input
 checks, platform coverage and remaining physical-device acceptance.
 
 The **0.2.1** patch fixes native navigation action labels, color-well accessibility
 and presentation, queued-event cancellation and native slider editing cycles.
 Fallback color wells also expose semantic activation. See its
-[release notes](doc/release-0.2.1.md) and
-[native accessibility validation](doc/native-accessibility-validation.md).
+[release notes][release-0.2.1] and
+[native accessibility validation][accessibility-validation].
 
 </details>
 
@@ -136,7 +141,7 @@ Or add the version to your app's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_adaptive_liquid_glass: ^0.13.0
+  flutter_adaptive_liquid_glass: ^0.13.1
 ```
 
 Requires Flutter 3.41.2 or later and Dart 3.11 or later. Supported platforms are
@@ -153,21 +158,30 @@ production dependency besides the Flutter SDK: every native control, including
 the tab bar, the segmented control and icon buttons, is a package-owned UIKit
 bridge. It does not require a global toolchain upgrade.
 
+### Upgrading from 0.13.0
+
+An existing `^0.13.0` constraint includes this patch. Run
+`flutter pub upgrade flutter_adaptive_liquid_glass` and fully rebuild both
+platforms. Keep your existing [menu callbacks](#menus-and-typed-presentations).
+A native choice can now arrive while the menu is closing. If you delayed
+Save to wait for that callback, remove the delay. Android apps can keep their
+current Kotlin setup.
+
 ### Upgrading from 0.12.x
 
-Change the constraint to `^0.13.0`, run `flutter pub get`, and fully rebuild
-the iOS app. Check any `showLiquidGlassAlert` calls that rely on outside
+Change the constraint to `^0.13.1`, run `flutter pub get`, and fully rebuild
+both platforms. Check any `showLiquidGlassAlert` calls that rely on outside
 dismissal. Action sheets are now centered. Use `showLiquidGlassSheet` for
 bottom content. Tab labels stay visible by default; keep a `Navigator` above
-the bar for the More page. See the [upgrade guide](doc/release-0.13.0.md).
+the bar for the More page. See the [upgrade guide][release-0.13.0].
 
 ### Upgrading from 0.11.x
 
-Follow the 0.12.x upgrade steps above and rebuild Android too.
+Follow the 0.12.x upgrade steps above.
 Android now registers a plugin and enables backdrop blur by
 default. Use `blurSigma: 0` to keep solid fallback fills and ordinary shadows.
 If your app exhaustively switches on `LiquidGlassButtonSize`, handle `bar` as
-well as `regular` and `small`. See the [migration examples](doc/release-0.12.0.md).
+well as `regular` and `small`. See the [migration examples][release-0.12.0].
 
 <details>
 <summary>Earlier release-specific upgrade notes</summary>
@@ -176,7 +190,7 @@ well as `regular` and `small`. See the [migration examples](doc/release-0.12.0.m
 
 Change the constraint to `^0.10.0`, run `flutter pub get`, and perform a full
 native rebuild. Planar fallback and the four control adjustments apply to
-existing calls. See the [0.10.0 release notes](doc/release-0.10.0.md) for menu
+existing calls. See the [0.10.0 release notes][release-0.10.0] for menu
 examples and the overlay guidance.
 
 ### Upgrading from 0.9.0
@@ -184,19 +198,19 @@ examples and the overlay guidance.
 Run `flutter pub upgrade flutter_adaptive_liquid_glass` and perform a full
 native rebuild. Existing prominent buttons pick up their theme's accent
 foreground after the rebuild. Use the optional `foregroundColor` to set a
-per-button foreground. See the [0.9.1 release notes](doc/release-0.9.1.md).
+per-button foreground. See the [0.9.1 release notes][release-0.9.1].
 
 ### Upgrading from 0.8.x
 
 Change the constraint to `^0.9.0`, run `flutter pub get`, then perform a full
-native rebuild. See the [0.9.0 release notes](doc/release-0.9.0.md).
+native rebuild. See the [0.9.0 release notes][release-0.9.0].
 
 ### Upgrading from 0.7.x
 
 Change the constraint to `^0.8.0`, run `flutter pub get`, then perform a full
 native rebuild. Dart's `^0.7.x` constraints select only 0.7 releases. Add
 `LiquidGlassWindowGeometryScope` to opt into the new layout data. See the
-[0.8.0 release notes](doc/release-0.8.0.md).
+[0.8.0 release notes][release-0.8.0].
 
 ### Upgrading from 0.6.x
 
@@ -208,7 +222,7 @@ under other popups the page's native controls draw their Flutter rendering in
 place. For Flutter content above a package popup that must overlap native
 views, wrap it in `LiquidGlassOverlayGuard`. See
 [Native rendering and overlays](#native-rendering-and-overlays) and the
-[0.7.0 release notes](doc/release-0.7.0.md).
+[0.7.0 release notes][release-0.7.0].
 
 ### Upgrading from 0.6.0 to 0.6.1
 
@@ -233,7 +247,7 @@ changes from 0.6.0 that need no code:
   `Directionality` instead of the device language.
 - A navigation bar with a disabled action keeps the system navigation bar.
 - The iOS home indicator follows the system default and can appear where it
-  stayed hidden before; see the [0.6.0 release notes](doc/release-0.6.0.md).
+  stayed hidden before; see the [0.6.0 release notes][release-0.6.0].
 
 The `disableAnimations` argument of `LiquidGlassThemeData.resolve` is deprecated;
 it never affected the result. From 0.5.0 or 0.5.1, note also that 0.5.2 made
@@ -455,7 +469,7 @@ On older iOS versions, the scope uses the information available from Flutter
 and UIKit, and unavailable native properties are `null`.
 [Flutter display features](https://api.flutter.dev/flutter/widgets/MediaQueryData/displayFeatures.html) ·
 [Flutter sub-screen layout](https://api.flutter.dev/flutter/widgets/DisplayFeatureSubScreen-class.html) ·
-[Runnable window geometry example](example/README.md#window-geometry-example)
+[Runnable window geometry example][window-example]
 
 On iOS 27.1 and later, builds using the iOS 27.1 or later SDK read UIKit's
 vertical edge, top bar guide and reserved regions. Window control margins
@@ -558,10 +572,10 @@ centered on the window when it fits. Content begins at the top safe-area
 boundary. The scaffold consumes the system side inset once and preserves
 the body's element as the tabs return to the bottom.
 
-For a [horizontal toolbar on the inner display](doc/images/duo-landscape-horizontal.webp),
+For a [horizontal toolbar on the inner display][duo-horizontal],
 the app's host controller can request [horizontal bars](https://developer.apple.com/documentation/uikit/uiverticalbarbehavior/disabled).
 UIKit changes the status items and the tab bar together. The
-[example host](example/ios/Runner/SceneDelegate.swift) does this only at
+[example host][example-host] does this only at
 regular width when launched with `-GlassHorizontalToolbar`. The compact
 cover keeps automatic placement. The plugin leaves this policy to the host.
 
@@ -574,15 +588,15 @@ for optional continuous input (`angleRadians` and `status`), and use
 `LiquidGlassWindowGeometry` for layout. The listenable's value is `null`
 before the first reading and when hinge data is unavailable.
 
-[Runnable Duo example](example/README.md#iphone-duo-example) ·
-[UIKit comparison](doc/images/duo-uikit-comparison.webp) ·
-[Action groups and overflow](doc/images/duo-action-groups.webp) ·
+[Runnable Duo example][duo-example] ·
+[UIKit comparison][duo-comparison] ·
+[Action groups and overflow][duo-groups] ·
 [Apple: Adjusting bar behavior](https://developer.apple.com/documentation/technologyoverviews/adjusting-bar-behavior-on-iphone-duo) ·
 [Apple: Designing for iPhone Duo](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo)
 
 | Cover | Inner display, landscape | Inner display, portrait |
 | --- | --- | --- |
-| ![Clock, actions, tabs and search on the right](doc/images/duo-cover.webp) | ![System actions and vertical tabs in landscape](doc/images/duo-inner-landscape.webp) | ![System tabs at the bottom in portrait](doc/images/duo-inner-portrait.webp) |
+| ![Clock, actions, tabs and search on the right][duo-cover] | ![System actions and vertical tabs in landscape][duo-landscape] | ![System tabs at the bottom in portrait][duo-portrait] |
 
 ## Component catalog
 
@@ -590,7 +604,7 @@ The package covers 22 UI capabilities. Icon buttons are a constructor variant;
 alert and action sheet are two styles of the same helper, and
 `LiquidGlassActionBar` composes the button and the shared capsule without a
 rendering path of its own. See the
-[component coverage matrix](doc/component-coverage.md) for individual rendering
+[component coverage matrix][coverage] for individual rendering
 paths, constraints and regression sources.
 
 | Family | Public API |
@@ -1040,9 +1054,11 @@ backgrounding and disposal cancel applicable pending gestures.
 On iOS 26+ in native mode, the default menu trigger uses `UIButton.menu`.
 Set `triggerChild` to give the button a custom Flutter appearance and keep
 UIKit in charge of the menu. The child supplies the appearance and size.
-The menu button owns pointer input and accessibility. `onSelected` and
-`onCanceled` report the completed interaction. In a scrolling layout, start
-the scroll outside the trigger or place it in a fixed header.
+The menu button owns pointer input and accessibility. UIKit delivers a choice
+to `onSelected` when the action is committed, before the dismissal animation
+finishes. Update the value there so a subsequent Save action sees it.
+`onCanceled` runs only when the menu closes without a choice. In a scrolling
+layout, start the scroll outside the trigger or place it in a fixed header.
 [UIKit menu activation](https://developer.apple.com/documentation/uikit/uicontrol/showsmenuasprimaryaction)
 
 Use `sfSymbol` to prefer an iOS symbol, `iconPng` for a bitmap, and `icon` as a
@@ -1055,9 +1071,10 @@ Use `showLiquidGlassMenu<T>` to open the same kind of menu from an existing
 control. Pass the control's mounted `BuildContext` as `anchorContext`.
 Menu data supports `subtitle`, `selected`, `enabled`, and `destructive`.
 Use a parent with `children` and `displayInline: true` for a section.
-The future returns the selected value or `null` on dismissal. In native mode
-on iOS 26+, the plugin gives a transparent UIKit button the anchor's bounds and
-calls `performPrimaryAction()`. An active editor keeps its keyboard focus.
+The future returns the selected value when the action runs, or `null` if the
+menu closes without a choice. In native mode on iOS 26+, the plugin gives a
+transparent UIKit button the anchor's bounds and calls `performPrimaryAction()`.
+An active editor keeps its keyboard focus.
 Fallback modes and other targets open the Flutter menu.
 [UIKit primary action](https://developer.apple.com/documentation/uikit/uicontrol/performprimaryaction%28%29)
 
@@ -1302,7 +1319,7 @@ time and memory than the same number of Flutter widgets. A list or settings page
 with a switch on every row creates a UIKit switch for every row that is built.
 Fallback surfaces use Flutter drawing and may allocate a bounded backdrop blur
 when the capability policy selects the rich material. Apart from the popup
-check in [doc/fallback-validation.md](doc/fallback-validation.md), no hardware
+check in [doc/fallback-validation.md][fallback-validation], no hardware
 GPU, frame-time or memory profile has been recorded for either path.
 
 Keep glass on navigation and floating controls. Give a long list, a form or a
@@ -1334,12 +1351,6 @@ controls in profile mode on a device.
   Material or Cupertino labels when available. Without Material localizations
   the generated More label is English. Keep `uses-material-design: true` in
   the app's pubspec for fallback icons.
-- On iOS 26+, a native `LiquidGlassMenuButton` can deliver `onSelected`
-  after the menu has disappeared. A Save button tapped immediately after
-  a selection can therefore submit the previous value. This was reproduced
-  with both the default button and `triggerChild` on iOS 26.5 and 27.0
-  simulators. For actions that depend on the new value, use the value
-  delivered to `onSelected`. Avoid fixed delays.
 - A few defaults are English: the fallback color sheet's HEX label, HEX error
   and channel values (see [Date and color pickers](#date-and-color-pickers)) and
   the slider's percentage value, which `semanticFormatterCallback` replaces.
@@ -1357,7 +1368,7 @@ controls in profile mode on a device.
   the Flutter panel for a source-less action sheet.
 - iPhone Duo's vertical controls require the iOS 27.1 SDK and runtime. The
   system decides when to condense items. Physical Duo testing remains separate
-  from [simulator checks](example/README.md#iphone-duo-example).
+  from [simulator checks][duo-example].
 - The native bottom tab bar reserves its 92-point layout band while icons are
   prepared. Its first frame can still be empty.
 - `liquidGlassNativeAvailable` reads only the iOS major version and ignores
@@ -1369,9 +1380,9 @@ controls in profile mode on a device.
   [Native rendering and overlays](#native-rendering-and-overlays)). This
   depends on Flutter's iOS platform view composition and is rechecked when the
   Flutter version changes.
-- Some hosted iOS 26.5 simulator runs do not show the system color palette after
-  its first real tap. A standalone UIKit app also reproduces this. See the
-  [first-use validation rule](doc/native-accessibility-validation.md#first-use-skip-in-the-gate-from-050).
+- Some hosted iOS 26.5 and 27.2 simulator runs do not show the system color
+  palette after its first real tap. A standalone UIKit app also reproduced this
+  on iOS 26.5. See the [first-use validation rule][first-use].
   Physical haptics and sound, full
   VoiceOver/TalkBack and keyboard/IME acceptance, and hardware rendering and
   performance have not been verified (see [Validation](#validation)).
@@ -1402,10 +1413,10 @@ The independent example contains iOS/Android host projects and opens
 Its Appearance action changes rendering mode, system/light/dark appearance,
 custom color, reduced motion and reduced transparency. The original material and
 mixed-modal probes remain available through compile-time flags. See
-[example acceptance steps](example/README.md), the
-[coverage matrix](doc/component-coverage.md), the
-[component validation record](doc/component-validation.md) and
-[interaction validation record](doc/interaction-validation.md).
+[example acceptance steps][example], the
+[coverage matrix][coverage], the
+[component validation record][component-validation] and
+[interaction validation record][interaction-validation].
 The recorded local checks include Android 15, iOS 18.6 and iOS 27 simulator
 integration runs; they are separate from release CI and publication status.
 Normal-duration native slider input is covered by the dedicated XCTest scheme.
@@ -1413,20 +1424,21 @@ The iOS 26 CI gate runs that scenario on an actual iOS 26 simulator; it does not
 represent a complete interactive sweep of every control on that OS. Physical
 haptic and sound behavior, full VoiceOver/TalkBack and keyboard/IME acceptance,
 and hardware rendering/performance remain outside simulator validation. See the
-[release validation record](doc/release-validation.md) for the executed scope.
+[release validation record][release-validation] for the executed scope.
 
 ## License
 
-Released under the [MIT License](LICENSE). Attribution for adapted code is in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Released under the [MIT License][license]. Attribution for adapted code is in
+[THIRD_PARTY_NOTICES.md][notices].
 
 ## Continuous integration
 
 The `Component checks` workflow runs for pull requests, pushes to `main` or
 `release/**`, tag pushes and manual dispatch. See the
-[CI guide](doc/development/ci.md) for the macOS job selection on pull requests.
+[CI guide][ci] for the macOS job selection on pull requests.
 Its main jobs pin Flutter 3.41.9, enforce the root/example lockfiles, format and
-analyze both, and run both test suites. After quality passes, separate jobs build the
+analyze both, validate API documentation links and run both test suites.
+After quality passes, separate jobs build the
 example Debug APK (Java 17) and an arm64 iOS simulator application (macOS 26).
 The iOS job generates Flutter configuration, enforces `Podfile.lock`, then invokes
 `xcodebuild` directly to avoid the toolchain's combined-architecture parsing issue;
@@ -1435,12 +1447,13 @@ The arm64 interaction jobs run the controls and palette suites separately
 with Xcode 26.6 on an iOS 26 simulator (`macos-26` image) and with Xcode 27.1
 on an iOS 27 simulator (`xcode-27` image). Each boots its own iPhone 17 Pro
 simulator and runs its part of the
-`NativeSliderAcceptance` XCTest scheme using normal-duration system input. It
-requires an installed runtime of that major version that runs the iPhone 17 Pro
-rather than substituting another version; on the `xcode-27` image that is
-iOS 27.0, because the iOS 27.1 runtime runs only the iPhone Duo.
+`NativeSliderAcceptance` XCTest scheme. The controls suite includes hosted
+menu tests that hold the dismissal animation open and UI tests that exercise
+system input. Each job uses the newest installed runtime for its iOS major
+version that supports iPhone 17 Pro.
 Two more jobs follow the current stable channel. `quality-stable` analyzes and
-tests both packages; it resolves dependencies without `--enforce-lockfile`
+tests both packages and builds the example Debug APK with Java 17. It resolves
+dependencies without `--enforce-lockfile`
 because the SDK packages that `flutter_test` pins change with every Flutter
 release. `ios-simulator-stable` then builds the same arm64 simulator application
 with Swift Package Manager, the default from Flutter 3.44, and Xcode 27.1
@@ -1454,9 +1467,9 @@ accessibility or GPU performance. The separate Flutter integration scenarios
 are runnable locally; CI formats/analyzes those sources but does not run that
 suite on a device. Configuration is not evidence of a successful run for a
 release commit. See the
-[component validation record](doc/component-validation.md) and
-[interaction validation record](doc/interaction-validation.md) for executed checks;
-[fallback validation](doc/fallback-validation.md) preserves the earlier release's
+[component validation record][component-validation] and
+[interaction validation record][interaction-validation] for executed checks;
+[fallback validation][fallback-validation] preserves the earlier release's
 validation record.
 
 ## GitHub releases
@@ -1476,4 +1489,46 @@ For 0.3.0 only, the maintainer accepted the recorded native first-use failure.
 Its example artifacts are transferred manually from the successful build jobs
 with the same identity and digest checks, plus published provenance. The normal
 workflow and test assertions are unchanged. See the
-[explicit release decision](doc/release-0.3.0.md#validation-and-accepted-release-limitation).
+[explicit release decision][decision-0.3.0].
+
+[changelog]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/CHANGELOG.md
+[release-0.13.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.13.0/doc/release-0.13.0.md
+[release-0.12.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.12.0/doc/release-0.12.0.md
+[release-0.11.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.11.0/doc/release-0.11.0.md
+[release-0.10.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.10.0/doc/release-0.10.0.md
+[release-0.9.2]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.9.2/doc/release-0.9.2.md
+[release-0.9.1]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.9.1/doc/release-0.9.1.md
+[release-0.9.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.9.0/doc/release-0.9.0.md
+[release-0.8.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.8.0/doc/release-0.8.0.md
+[release-0.7.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.7.0/doc/release-0.7.0.md
+[release-0.6.1]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.6.1/doc/release-0.6.1.md
+[release-0.6.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.6.0/doc/release-0.6.0.md
+[release-0.5.2]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.5.2/doc/release-0.5.2.md
+[release-0.5.1]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.5.1/doc/release-0.5.1.md
+[release-0.5.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.5.0/doc/release-0.5.0.md
+[release-0.4.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.4.0/doc/release-0.4.0.md
+[release-0.3.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.3.0/doc/release-0.3.0.md
+[release-0.2.1]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.2.1/doc/release-0.2.1.md
+[release-0.2.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.2.0/doc/release-0.2.0.md
+[decision-0.3.0]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/v0.3.0/doc/release-0.3.0.md#validation-and-accepted-release-limitation
+[example]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/example/README.md
+[example-host]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/example/ios/Runner/SceneDelegate.swift
+[window-example]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/example/README.md#window-geometry-example
+[duo-example]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/example/README.md#iphone-duo-example
+[duo-horizontal]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-landscape-horizontal.webp
+[duo-comparison]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-uikit-comparison.webp
+[duo-groups]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-action-groups.webp
+[duo-cover]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-cover.webp
+[duo-landscape]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-inner-landscape.webp
+[duo-portrait]: https://raw.githubusercontent.com/starroyhq/flutter-adaptive-liquid-glass/v0.13.0/doc/images/duo-inner-portrait.webp
+[coverage]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/component-coverage.md
+[component-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/component-validation.md
+[interaction-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/interaction-validation.md
+[surface-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/native-surface-validation.md
+[accessibility-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/native-accessibility-validation.md
+[first-use]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/native-accessibility-validation.md#first-use-skip-in-the-gate-from-050
+[fallback-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/fallback-validation.md
+[release-validation]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/release-validation.md
+[ci]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/doc/development/ci.md
+[license]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/LICENSE
+[notices]: https://github.com/starroyhq/flutter-adaptive-liquid-glass/blob/main/THIRD_PARTY_NOTICES.md

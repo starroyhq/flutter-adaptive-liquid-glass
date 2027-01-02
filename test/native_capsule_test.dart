@@ -113,6 +113,78 @@ void main() {
     ),
   );
 
+  for (final custom in [false, true]) {
+    testWidgets(
+      '${custom ? 'custom' : 'default'} native menu updates a separate Save button before the next frame',
+      (tester) async {
+        var method = 'Filter';
+        final events = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: LiquidGlassTheme(
+              data: const _NativeTheme(),
+              child: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) => Column(
+                    children: [
+                      LiquidGlassMenuButton<String>(
+                        id: 'method',
+                        label: method,
+                        triggerChild: custom
+                            ? SizedBox(height: 48, child: Text(method))
+                            : null,
+                        items: const [
+                          LiquidGlassMenuItem(value: 'Cold', label: 'Cold'),
+                        ],
+                        onSelected: (value) {
+                          setState(() => method = value);
+                          events.add('selected $value');
+                        },
+                        onCanceled: () => events.add('cancelled'),
+                      ),
+                      LiquidGlassButton(
+                        id: 'save',
+                        label: 'Save',
+                        onPressed: () => events.add('saved $method'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        int view(String name) => params.entries
+            .singleWhere((e) => (e.value['items'] as List).single['id'] == name)
+            .key;
+        final menu = view('method');
+        final save = view('save');
+        final model = ([params[menu]!, ...updates(menu)].last['menu'] as Map);
+        final revision = model['revision'] as int;
+        final item = (model['items'] as List).single as Map;
+        // No pump between the two independent platform channels.
+        await event(
+          'menuSelected',
+          'method',
+          viewId: menu,
+          menuRevision: revision,
+          itemId: item['id'] as int,
+        );
+        await event('pressed', 'save', viewId: save);
+        await event(
+          'menuCanceled',
+          'method',
+          viewId: menu,
+          menuRevision: revision,
+        );
+        await tester.pumpAndSettle();
+        expect(events, ['selected Cold', 'saved Cold']);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  }
+
   testWidgets('native menu routes only current results to its own trigger', (
     tester,
   ) async {

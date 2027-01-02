@@ -10,6 +10,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "example/ios"
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+TEST_SOURCES = {
+    "MenuDeliveryTests": IOS / "RunnerTests/RunnerTests.swift",
+    "NativeAccessibilityUITests": IOS / "RunnerUITests/NativeAccessibilityUITests.swift",
+    "NativeSliderUITests": IOS / "RunnerUITests/NativeSliderUITests.swift",
+}
 PALETTE_TESTS = {
     "testBackgroundCancelsPaletteWhileItsFullScreenChildIsPresented",
     "testCatalogColorPickerReopensAfterNativeTabRecreation",
@@ -20,6 +25,7 @@ PALETTE_TESTS = {
     "testProgrammaticDismissalReleasesOnlyTheDepartingPalette",
     "testRemovingSourceDuringPresentationCancelsOwnedPalette",
 }
+FIRST_USE_SKIP = "Known first-use limitation: the first system palette did not appear"
 SIMULATOR_FAILURES = (
     "kAXErrorIPCTimeout",
     "Timed out while evaluating UI query",
@@ -36,8 +42,8 @@ SIMULATOR_FAILURES = (
 
 def tests_for(suite):
     names = {}
-    for case in ("NativeAccessibilityUITests", "NativeSliderUITests"):
-        source = (IOS / f"RunnerUITests/{case}.swift").read_text()
+    for case, path in TEST_SOURCES.items():
+        source = path.read_text()
         names[case] = set(re.findall(r"^  func (test\w+)\(", source, re.MULTILINE))
         if not names[case]:
             raise SystemExit(f"No tests found in {case}")
@@ -48,6 +54,11 @@ def tests_for(suite):
         return {f"NativeAccessibilityUITests/{name}" for name in PALETTE_TESTS}
     names["NativeAccessibilityUITests"] -= PALETTE_TESTS
     return {f"{case}/{name}" for case, tests in names.items() for name in tests}
+
+
+def test_selector(test):
+    case = test.split("/", 1)[0]
+    return f"-only-testing:{TEST_SOURCES[case].parent.name}/{test}"
 
 
 def run_tool(*command, timeout=120, **options):
@@ -97,6 +108,14 @@ def only_simulator_failures(bundle):
 def test_cases(nodes):
     for node in nodes:
         if node["nodeType"] == "Test Case":
+            if node["result"] == "Skipped":
+                reasons = [
+                    child["name"].removeprefix("Test skipped - ")
+                    for child in node.get("children", [])
+                    if child["nodeType"] == "Skip Message"
+                ]
+                if reasons != [FIRST_USE_SKIP]:
+                    raise SystemExit(f"Unexpected skip for {node['nodeIdentifier']}: {reasons}")
             yield node["nodeIdentifier"].removesuffix("()"), node["result"]
         yield from test_cases(node.get("children", []))
 
@@ -130,9 +149,9 @@ def run_suite(runtime, name, tests, bundle, suite):
             "-derivedDataPath", "../build/ios-native-interaction", "-resultBundlePath", str(bundle),
             "-parallel-testing-enabled", "NO", "-maximum-concurrent-test-simulator-destinations", "1",
             "-collect-test-diagnostics", "never",
-            *(f"-only-testing:RunnerUITests/{test}" for test in sorted(tests)),
+            *(test_selector(test) for test in sorted(tests)),
             "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "CODE_SIGNING_ALLOWED=NO", "test-without-building",
-            # The 16 controls tests can exceed 25 minutes on hosted iOS 27
+            # The controls tests can exceed 25 minutes on hosted iOS 27
             # simulators. Keep the shorter limit for the eight palette cases.
             cwd=IOS, timeout=(40 if suite == "controls" else 25) * 60,
         )

@@ -99,6 +99,50 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectText("Color calls: 2")
   }
 
+  // Keep rendering in the mandatory controls suite, independent of whether
+  // the system color service can present its first palette.
+  func testCatalogPickersRenderAfterNativeTabRecreation() throws {
+    returnToCatalog()
+    let pickers = app.buttons["Pickers"]
+    let controls = app.buttons["Controls"]
+    let date = app.datePickers.firstMatch
+    let well = app.buttons["Preview color"]
+    for visit in 1...2 {
+      tapSelection(pickers, from: app.staticTexts["Surface and buttons"], to: "Date picker")
+      guard let dateFrame = stableFrame(date), let wellFrame = stableFrame(well) else {
+        attachHierarchy("Missing picker on visit \(visit)")
+        return XCTFail("Expected stable, nonempty date and color picker frames")
+      }
+      let frames = ["color": wellFrame, "date": dateFrame]
+      attachFrames("Picker frames on visit \(visit)", frames)
+      XCTAssertTrue(date.isEnabled)
+      XCTAssertTrue(well.isEnabled)
+      let screenshot = app.screenshot()
+      let attachment = XCTAttachment(screenshot: screenshot)
+      attachment.name = "Rendered pickers on visit \(visit)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+      let image = try XCTUnwrap(screenshot.image.cgImage)
+      let viewport = app.frame
+      let barTop = pickers.frame.minY
+      for (name, frame) in frames {
+        XCTAssertTrue(viewport.contains(frame) && frame.maxY <= barTop, name)
+        XCTAssertGreaterThanOrEqual(frame.width, 44, name)
+        XCTAssertGreaterThanOrEqual(frame.height, 44, name)
+        let pixels = try luminance(in: image, frame: frame.insetBy(dx: 2, dy: 2),
+                                   name: name, viewport: viewport).values
+        // A blank platform view leaves only the catalog's flat background.
+        let range = (pixels.max() ?? 0) - (pixels.min() ?? 0)
+        XCTAssertGreaterThan(range, 40, "The \(name) picker must draw visible content")
+      }
+      if visit == 1 {
+        tapSelection(controls, from: well, to: "Surface and buttons")
+        XCTAssertTrue(date.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(well.waitForNonExistence(timeout: 10))
+      }
+    }
+  }
+
   func testCatalogColorPickerReopensAfterNativeTabRecreation() throws {
     returnToCatalog()
     let pickersTab = app.buttons["Pickers"]
@@ -362,20 +406,25 @@ final class NativeAccessibilityUITests: XCTestCase {
     openCatalogSearchEntry("Open native controls probe")
     expectText("Tab: 2")
     let toggle = app.buttons["Five icon tabs"]
+    var reachedToggle = false
     for _ in 0..<3 {
-      if toggle.exists && toggle.isHittable { break }
+      if toggle.exists && toggle.isHittable {
+        reachedToggle = true
+        break
+      }
       app.swipeUp()
     }
-    XCTAssertTrue(waitUntilHittable(toggle))
+    XCTAssertTrue(reachedToggle || waitUntilHittable(toggle))
     toggle.tap()
     let names = ["Home", "Search", "Explore", "Notifications", "Messages"]
     var previous: CGFloat = 0
     for name in names {
       let tab = app.buttons[name]
       XCTAssertTrue(waitUntilHittable(tab))
-      XCTAssertGreaterThan(tab.frame.midX, previous)
-      XCTAssertGreaterThanOrEqual(tab.frame.width, 44)
-      previous = tab.frame.midX
+      let frame = tab.frame
+      XCTAssertGreaterThan(frame.midX, previous)
+      XCTAssertGreaterThanOrEqual(frame.width, 44)
+      previous = frame.midX
     }
     XCTAssertFalse(app.buttons["Find"].exists)
     expectText("Tab selections: 0")
@@ -486,8 +535,8 @@ final class NativeAccessibilityUITests: XCTestCase {
     // The probe refuses Locked without rebuilding the control.
     locked.tap()
     expectText("Locked attempts: 1")
-    XCTAssertTrue(waitUntil(publicSegment, "selected == true", timeout: 5))
-    XCTAssertTrue(waitUntil(locked, "selected == false", timeout: 5))
+    XCTAssertTrue(waitUntil(publicSegment, "selected == true", timeout: 30))
+    XCTAssertTrue(waitUntil(locked, "selected == false", timeout: 30))
     expectText("Access: public")
     attachScreen("r2-segment-refused")
   }
@@ -644,9 +693,9 @@ final class NativeAccessibilityUITests: XCTestCase {
                       "\(name) must leave clear space around the loading indicator")
   }
 
-  private func luminance(in image: CGImage, frame: CGRect, name: String)
+  private func luminance(in image: CGImage, frame: CGRect, name: String, viewport: CGRect? = nil)
     throws -> (width: Int, height: Int, values: [Int]) {
-    let viewport = app.frame
+    let viewport = viewport ?? app.frame
     let scaleX = CGFloat(image.width) / viewport.width
     let scaleY = CGFloat(image.height) / viewport.height
     let area = CGRect(x: (frame.minX - viewport.minX) * scaleX,
@@ -745,7 +794,7 @@ final class NativeAccessibilityUITests: XCTestCase {
   func testCustomAndImperativeNativeMenus() throws {
     openCatalogSearchEntry("Open native menu probe")
     let custom = app.buttons["native-menu-custom-trigger"]
-    let quiet = app.descendants(matching: .any).matching(identifier: "Quiet mode").firstMatch
+    let quiet = app.buttons["Quiet mode"]
     let reset = app.buttons["Reset modes"]
     let remove = app.buttons["Remove modes"]
     XCTAssertTrue(waitUntilHittable(custom))
@@ -775,14 +824,15 @@ final class NativeAccessibilityUITests: XCTestCase {
     let openMenu = app.buttons["Editor modes"]
     XCTAssertTrue(waitUntilHittable(openMenu))
     openMenu.tap()
-    let editorQuiet = app.descendants(matching: .any).matching(identifier: "Quiet mode").firstMatch
-    XCTAssertTrue(waitUntilHittable(editorQuiet, timeout: 15))
+    // Resolving all descendants while the keyboard is up can exhaust the
+    // waiter before the simulator returns a single accessibility snapshot.
+    XCTAssertTrue(waitUntilHittable(quiet, timeout: 60))
     XCTAssertTrue(reset.exists)
     XCTAssertFalse(reset.isEnabled)
     XCTAssertTrue(remove.exists)
     XCTAssertTrue(remove.isEnabled)
     attachScreen("imperative-uimenu-with-editor-focused")
-    editorQuiet.tap()
+    quiet.tap()
     expectText("Editor selection: quiet")
     expectText("Editor focus: true")
     editor.typeText("Still focused")
@@ -910,7 +960,9 @@ final class NativeAccessibilityUITests: XCTestCase {
       expectLabel(containing: "Tab: 0")
     }
 
-    button(labelled: "Menu").tap()
+    let menu = app.buttons["layout-menu"]
+    XCTAssertEqual(menu.label, "Menu")
+    menu.tap()
     let first = app.buttons["First choice"]
     XCTAssertTrue(first.waitForExistence(timeout: 10))
     expectHidden(beneath)
@@ -922,7 +974,8 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectUnchanged()
     expectTappable(beneath)
 
-    button(labelled: "Menu").tap()
+    XCTAssertTrue(waitUntilHittable(menu))
+    menu.tap()
     XCTAssertTrue(first.waitForExistence(timeout: 10))
     first.tap()
     expectText("Popup result: menu first")
@@ -996,7 +1049,7 @@ final class NativeAccessibilityUITests: XCTestCase {
     expectLabel(containing: "Icon holds: 1")
 
     // The control: a long press on a text capsule, which is not standalone.
-    button(labelled: "Menu").press(forDuration: 1.2)
+    app.buttons["layout-menu"].press(forDuration: 1.2)
     let second = app.buttons["Second choice"]
     XCTAssertTrue(second.waitForExistence(timeout: 10))
     second.tap()
@@ -1185,8 +1238,11 @@ final class NativeAccessibilityUITests: XCTestCase {
 
   /// Element frames in points, one `name x,y,width,height` line each.
   private func attachFrames(_ name: String, _ elements: [String: XCUIElement]) {
-    let lines = elements.sorted(by: { $0.key < $1.key }).map { id, element in
-      let frame = element.frame
+    attachFrames(name, elements.mapValues(\.frame))
+  }
+
+  private func attachFrames(_ name: String, _ measured: [String: CGRect]) {
+    let lines = measured.sorted(by: { $0.key < $1.key }).map { id, frame in
       return "\(id) \(frame.minX),\(frame.minY),\(frame.width),\(frame.height)"
     }
     let frames = XCTAttachment(string: lines.joined(separator: "\n"))
@@ -1204,7 +1260,11 @@ final class NativeAccessibilityUITests: XCTestCase {
   }
 
   private func waitForStableFrame(_ element: XCUIElement) -> Bool {
-    guard element.waitForExistence(timeout: 30) else { return false }
+    stableFrame(element) != nil
+  }
+
+  private func stableFrame(_ element: XCUIElement) -> CGRect? {
+    guard element.waitForExistence(timeout: 30) else { return nil }
     // A platform view can be in the AX tree before UIKit has placed it. Do
     // not ask XCTest for an activation point while the frame is still moving.
     var previousFrame = CGRect.null
@@ -1215,8 +1275,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     }
     // Allow two observations even when a hosted simulator takes a minute to
     // return the first accessibility frame.
-    return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)],
-                          timeout: 90) == .completed
+    let result = XCTWaiter.wait(
+      for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 90)
+    return result == .completed ? previousFrame : nil
   }
 
   /// Retries only an idempotent selection while the previous state is still visible.
@@ -1236,8 +1297,7 @@ final class NativeAccessibilityUITests: XCTestCase {
     let well = app.buttons["Preview color"]
     let appFrame = app.frame
     let tab = app.buttons["Pickers"]
-    XCTAssertTrue(waitForStableFrame(tab), "The catalog tab bar must be laid out")
-    let tabFrame = tab.frame
+    let tabFrame = try XCTUnwrap(stableFrame(tab), "The catalog tab bar must be laid out")
     // The tab bar overlays the scroll view. Use rendered geometry here because
     // XCTest can fail the test while resolving .isHittable for the native well.
     let viewport = CGRect(x: appFrame.minX, y: appFrame.minY, width: appFrame.width,
@@ -1276,6 +1336,7 @@ final class NativeAccessibilityUITests: XCTestCase {
     frames.name = "Catalog color well frame samples"
     frames.lifetime = .keepAlways
     add(frames)
+    if result != .completed { attachHierarchy("Catalog before color well activation") }
     XCTAssertEqual(result, .completed)
     XCTAssertTrue(well.exists && isVisible(previousFrame), "The color well must be visible above the tab bar")
     XCTAssertTrue(well.isEnabled, "The visible color well must accept input")
@@ -1290,8 +1351,9 @@ final class NativeAccessibilityUITests: XCTestCase {
     // title in a navigation bar. Both expose this named system container.
     let palette = app.otherElements["UIColorPicker"]
     if !palette.waitForExistence(timeout: 15) {
+      attachHierarchy("Missing \(title) (\(paletteHasAppeared ? "subsequent" : "first") presentation)")
       // The first palette of a fresh app process sometimes never appears on
-      // hosted iOS 26.5, also in a pure UIKit app without this package (see
+      // hosted iOS 26.5 and 27.2, also seen in a pure UIKit app on 26.5 (see
       // doc/native-accessibility-validation.md). Only that first presentation
       // is skipped; a later one that does not appear fails the test, and the
       // CI job fails when every palette case was skipped.

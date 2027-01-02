@@ -652,7 +652,19 @@ gate run is still not rerun to seek a green result.
 CI runs separate controls and palette suites on dedicated simulators for both
 iOS versions. It checks the result bundles against the XCTest source so neither
 suite can succeed with missing or duplicate cases. The palette suite retains
-the first-use rule above. Controls must all pass.
+the first-use rule above. The result checker verifies the skip message in
+the XCTest bundle. A missing palette records a screenshot and accessibility
+hierarchy. Controls must all pass, including the separate test that both
+pickers have visible content after switching away and back.
+
+The [0.13.0 tag run](https://github.com/starroyhq/flutter-adaptive-liquid-glass/actions/runs/53088104353/attempts/1)
+on iOS 27.2 showed two different failure modes. The first palette request
+in the background-cancellation case logged two `ColorPickerUIService`
+timeouts. The catalog case never reached a palette request: the color well
+had a zero frame across 45 samples, and both picker areas were blank. A
+Metal drawable acquisition failed shortly after switching tabs. The log
+does not identify which layer lost the drawable. Neither observation
+establishes a cause for the other case.
 
 On the 0.8.0 merge, XCTest could spend minutes querying the active app or a
 control after the simulator had booted. Simulator boot timeouts and explicit

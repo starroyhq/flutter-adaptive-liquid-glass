@@ -1,14 +1,13 @@
 # flutter_adaptive_liquid_glass_example
 
 Standalone iOS/Android showcase for `flutter_adaptive_liquid_glass`. Its dependency
-uses `path: ../`, resolving to the surrounding package checkout. Version
-0.13.0 demonstrates icon-only tabs, adaptive iPad layout and system alerts.
-Rebuild the iOS app when updating the plugin. See the
-[upgrade notes](../doc/release-0.13.0.md) and
+uses `path: ../`, resolving to the surrounding package checkout. Rebuild both
+platforms when updating to 0.13.1. See the
+[upgrade notes](../doc/release-0.13.1.md) and
 [window geometry guide](../README.md#window-geometry).
 
 Development and the pinned CI jobs use Flutter 3.41.9 / Dart 3.11.5; CI also
-builds this example on the current stable channel with Swift Package Manager.
+builds Android and the Swift Package Manager iOS example on current stable.
 Use the committed lockfiles with the pinned toolchain. The package's only
 production dependency is the Flutter SDK, so the example installs no
 third-party pods or Swift packages besides Flutter's own `integration_test`.
@@ -21,6 +20,17 @@ flutter pub get --enforce-lockfile
 flutter devices
 flutter run -d <device-id>
 ```
+
+On other supported Flutter versions, run `flutter pub get` without
+`--enforce-lockfile` so the SDK can resolve its own pinned dependencies.
+Android builds use JDK 17. The example uses Android Gradle plugin 9.3.1,
+Gradle 9.5.0 and Java entry points. Apps using the plugin can keep Kotlin.
+
+On iOS 26+, choose **Popups → First menu → More → Nested choice** and check
+that the result reads `First menu: nested`. `RunnerTests/MenuDeliveryTests`
+holds the closing animation open to check that a quick Save can already read
+the selection. In **Pickers**, check that both the date and color controls
+are visible on the first visit and after switching to **Controls** and back.
 
 To build the example with Swift Package Manager (the default from Flutter
 3.44), name the checkout directory `flutter_adaptive_liquid_glass`, for example

@@ -6,6 +6,11 @@ import 'package:flutter/services.dart';
 
 import 'material_capabilities.dart';
 
+/// Per-view UIKit configurations follow the nearest Flutter theme, including
+/// local overrides. The window itself keeps the app's requested [ThemeMode].
+bool nativeDarkAppearance(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark;
+
 /// Install once at the app root with the same mode as MaterialApp.themeMode.
 ///
 /// Native platform views otherwise inherit the device appearance even when

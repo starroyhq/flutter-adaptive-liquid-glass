@@ -1,5 +1,6 @@
 import 'dart:math' as math;
-import 'package:flutter/material.dart';
+
+import 'package:flutter/widgets.dart';
 
 /// Flutter measures the native button's content before the view is created.
 /// A smaller native intrinsic width cannot clip the measured label.

@@ -117,7 +117,6 @@ final class AdaptiveLiquidGlassMenuPresenter {
     let requestID: Int
     private var result: FlutterResult?
     private var presentedConfiguration: UIContextMenuConfiguration?
-    private var selection: Int?
     private var observers: [NSObjectProtocol] = []
     private var presentationDeadline: DispatchWorkItem?
     var onFinish: (() -> Void)?
@@ -131,8 +130,12 @@ final class AdaptiveLiquidGlassMenuPresenter {
       configuration = config
       isAccessibilityElement = false
       menu = AdaptiveLiquidGlassMenu.make(items: items) { [weak self] id in
-        guard let self, self.selection == nil else { return }
-        self.selection = id
+        guard let self, let complete = self.result, self.presentedConfiguration != nil,
+              self.window != nil, UIApplication.shared.applicationState == .active else { return }
+        // Resolve before the next user action, but leave UIKit its anchor
+        // until the dismissal animation ends. A replacement can still cancel it.
+        self.result = nil
+        complete(id)
       }
       showsMenuAsPrimaryAction = true
       preferredMenuElementOrder = .fixed
@@ -140,6 +143,11 @@ final class AdaptiveLiquidGlassMenuPresenter {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("Use init(requestID:anchor:items:result:)") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+      // The departing transparent anchor must not intercept the next tap.
+      result != nil && super.point(inside: point, with: event)
+    }
 
     @available(iOS 17.4, *)
     func show(in view: UIView) {
@@ -164,16 +172,19 @@ final class AdaptiveLiquidGlassMenuPresenter {
     func cancel() { finish(nil) }
 
     private func finish(_ outcome: Any?) {
-      guard let complete = result else { return }
+      guard let onFinish else { return }
+      self.onFinish = nil
+      let complete = result
       result = nil
+      presentedConfiguration = nil
       presentationDeadline?.cancel()
       presentationDeadline = nil
       observers.forEach(NotificationCenter.default.removeObserver)
       observers.removeAll()
       contextMenuInteraction?.dismissMenu()
       removeFromSuperview()
-      onFinish?()
-      complete(outcome)
+      onFinish()
+      complete?(outcome)
     }
 
     override func contextMenuInteraction(
@@ -193,11 +204,14 @@ final class AdaptiveLiquidGlassMenuPresenter {
       super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
       guard presentedConfiguration === configuration else { return }
       // UIKit may start the closing animation before calling the action.
-      let finish = { [weak self] in self?.finish(self?.selection) }
+      let finish = { [weak self] in
+        guard let self, self.presentedConfiguration === configuration else { return }
+        self.finish(nil)
+      }
       if let animator {
-        animator.addCompletion { finish() }
+        animator.addCompletion(finish)
       } else {
-        DispatchQueue.main.async { finish() }
+        DispatchQueue.main.async(execute: finish)
       }
     }
 

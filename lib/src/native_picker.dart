@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
+import 'appearance.dart';
 import 'feedback.dart';
 import 'native_visibility.dart';
 
@@ -107,6 +108,18 @@ class _NativePickerState extends State<NativePicker>
     );
     _channel = channel;
     _sent = null;
+    // UIKit starts at zero size until Flutter submits the platform layer.
+    // A static page may have no more frames if that first submission is lost.
+    // Give the same layer one more frame; adjacent pickers share the request.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _channel == channel &&
+          _applicationActive &&
+          !_routeCovered &&
+          _desired?['suppressed'] == false) {
+        WidgetsBinding.instance.ensureVisualUpdate();
+      }
+    });
     channel.setMethodCallHandler((call) async {
       if (mounted &&
           _channel == channel &&
@@ -177,7 +190,7 @@ class _NativePickerState extends State<NativePicker>
     }
     final configuration = <String, Object?>{
       ...widget.configuration,
-      'dark': Theme.of(context).brightness == Brightness.dark,
+      'dark': nativeDarkAppearance(context),
       'rtl': Directionality.of(context) == TextDirection.rtl,
       'suppressed': suppressed,
       'popupOwner': popupOwner,

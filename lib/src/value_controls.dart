@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import 'native_value_control.dart';
 import 'fallback_value_controls.dart';

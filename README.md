@@ -9,13 +9,18 @@ imports use `flutter_adaptive_liquid_glass`, following Dart's
 [package naming rules](https://dart.dev/tools/pub/pubspec#name); hyphens are not
 valid in a pubspec package name.
 
-**0.13.0** adds [icon-only tabs and More](#tab-labels-search-and-more),
+**0.13.1** fixes a race when saving immediately after a native menu selection
+and helps native pickers appear if Flutter loses their first frame. It also
+removes the Android plugin's Kotlin Gradle plugin requirement.
+See [upgrading from 0.13.0](#upgrading-from-0130) and the [changelog][changelog].
+
+**0.13.0** added [icon-only tabs and More](#tab-labels-search-and-more),
 [adaptive iPad placement](#ipad-windows) and
 [system confirmations](#alerts-and-action-sheets) on iOS 26+.
 **Outside taps now leave an ordinary alert open by default.**
 Pass `barrierDismissible: true` to restore the previous behavior.
-See [upgrading from 0.12.x](#upgrading-from-012x), the
-[release notes][release-0.13.0] and [changelog][changelog].
+See [upgrading from 0.12.x](#upgrading-from-012x) and the
+[0.13.0 release notes][release-0.13.0].
 
 [Setup](#usage) · [Components](#component-catalog) · [Rendering policy](#rendering-policy) ·
 [Window geometry](#window-geometry) · [Known limitations](#known-limitations)
@@ -136,7 +141,7 @@ Or add the version to your app's `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flutter_adaptive_liquid_glass: ^0.13.0
+  flutter_adaptive_liquid_glass: ^0.13.1
 ```
 
 Requires Flutter 3.41.2 or later and Dart 3.11 or later. Supported platforms are
@@ -153,17 +158,26 @@ production dependency besides the Flutter SDK: every native control, including
 the tab bar, the segmented control and icon buttons, is a package-owned UIKit
 bridge. It does not require a global toolchain upgrade.
 
+### Upgrading from 0.13.0
+
+An existing `^0.13.0` constraint includes this patch. Run
+`flutter pub upgrade flutter_adaptive_liquid_glass` and fully rebuild both
+platforms. Keep your existing [menu callbacks](#menus-and-typed-presentations).
+A native choice can now arrive while the menu is closing. If you delayed
+Save to wait for that callback, remove the delay. Android apps can keep their
+current Kotlin setup.
+
 ### Upgrading from 0.12.x
 
-Change the constraint to `^0.13.0`, run `flutter pub get`, and fully rebuild
-the iOS app. Check any `showLiquidGlassAlert` calls that rely on outside
+Change the constraint to `^0.13.1`, run `flutter pub get`, and fully rebuild
+both platforms. Check any `showLiquidGlassAlert` calls that rely on outside
 dismissal. Action sheets are now centered. Use `showLiquidGlassSheet` for
 bottom content. Tab labels stay visible by default; keep a `Navigator` above
 the bar for the More page. See the [upgrade guide][release-0.13.0].
 
 ### Upgrading from 0.11.x
 
-Follow the 0.12.x upgrade steps above and rebuild Android too.
+Follow the 0.12.x upgrade steps above.
 Android now registers a plugin and enables backdrop blur by
 default. Use `blurSigma: 0` to keep solid fallback fills and ordinary shadows.
 If your app exhaustively switches on `LiquidGlassButtonSize`, handle `bar` as

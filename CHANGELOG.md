@@ -1,3 +1,20 @@
+## 0.13.1
+
+Rebuild iOS and Android after upgrading. No Dart call sites need to change.
+
+- Fix an iOS menu race that could save the previous value when Save was
+  tapped immediately after a selection. Native menu buttons, grouped actions
+  and `showLiquidGlassMenu` now deliver a choice when UIKit commits it.
+  Dismissing without a choice still reports cancellation.
+- Give newly created native date and color pickers one more frame to appear
+  if Flutter loses the first one. This reuses the same UIKit views.
+- Remove the Android plugin's Kotlin Gradle plugin requirement. The Java
+  bridge keeps the existing channel, registration name and low-memory check.
+  The example now supports the package's minimum Dart 3.11.0 and current
+  Android build tools.
+- Fix links and screenshots on the standalone API documentation home page,
+  and reduce deprecated Material imports without changing the Flutter minimum.
+
 ## 0.13.0
 
 - **Behavior change:** tapping outside `showLiquidGlassAlert` now keeps an
